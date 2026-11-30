@@ -8,6 +8,7 @@ import { MarkdownView } from './MarkdownView';
 import { FolderExplorer } from './FolderExplorer';
 import { ThemeQuickToggle } from './ThemeQuickToggle';
 import { ImageViewer } from './ImageViewer';
+import { FileMarkIcon, MarkOutlineIcon, MarkPickerGrid, normalizeMarkId } from '../fileMarks';
 
 export const MainContent = () => {
   const {
@@ -20,7 +21,7 @@ export const MainContent = () => {
     renameFolder, deleteFolder, selectedFiles, selectedFileMap,
     toast, showToast,
     lang, t, speakerModeEnabled, ttsSettings, voices, writingMode, setWritingMode,
-    paperMode, paperColor, setPaperColor, setPaperMode, togglePaperMode, fileMarks, setFileMark, hasPrevFile, hasNextFile, goToPrevFile, goToNextFile,
+    paperMode, paperColor, setPaperColor, setPaperMode, togglePaperMode, fileMarks, setFileMark, markColors, hasPrevFile, hasNextFile, goToPrevFile, goToNextFile,
     mainBgWhite, toggleMainBgWhite,
     showImageFiles, toggleShowImageFiles,
     isResuming, pendingResumeHandle, resumeSavedFolder, loading,
@@ -682,6 +683,34 @@ export const MainContent = () => {
     return cleanChatNoise(currentContent || '');
   }, [currentContent]);
 
+  const displayLines = React.useMemo(() => {
+    return displayContent ? displayContent.split('\n') : [];
+  }, [displayContent]);
+
+  // 話者モードONのときのみ話者分割ループを実行＆メモ化（OFF時の無駄な全行走査を排除）
+  const speakerMsgs = React.useMemo(() => {
+    if (!speakerModeEnabled || !displayContent) return [];
+    const msgs: { speaker: string; text: string }[] = [];
+    displayLines.forEach(line => {
+      const t = line.trim();
+      if (!t || isNoiseLine(t)) return;
+      const m = line.match(/^([^:：]{1,10})[:：]\s*(.*)$/);
+      if (m) {
+        const textPart = cleanChatNoise(m[2]).trim();
+        if (textPart) {
+          msgs.push({ speaker: m[1].trim(), text: textPart });
+        }
+      } else {
+        const cleanedLine = cleanChatNoise(line).trim();
+        if (cleanedLine) {
+          if (msgs.length) msgs[msgs.length - 1].text += '\n' + cleanedLine;
+          else msgs.push({ speaker: '—', text: cleanedLine });
+        }
+      }
+    });
+    return msgs;
+  }, [displayContent, displayLines, speakerModeEnabled]);
+
   useEffect(() => {
     setEditValue(currentContent || "");
   }, [currentContent, isEditing]);
@@ -763,6 +792,21 @@ export const MainContent = () => {
     }
     playFromIndex(texts, startIndex);
   };
+
+  const handleLinePlayOrStopRef = useRef(handleLinePlayOrStop);
+  handleLinePlayOrStopRef.current = handleLinePlayOrStop;
+  const displayLinesRef = useRef(displayLines);
+  displayLinesRef.current = displayLines;
+  const toggleEditRef = useRef(toggleEdit);
+  toggleEditRef.current = toggleEdit;
+
+  const handlePlainPlayFromLine = React.useCallback((i: number) => {
+    handleLinePlayOrStopRef.current(displayLinesRef.current, i);
+  }, []);
+
+  const handleStableDoubleClickToEdit = React.useCallback(() => {
+    toggleEditRef.current();
+  }, []);
 
   const renderContent = () => {
     if (!currentFileObj) return null;
@@ -945,26 +989,8 @@ export const MainContent = () => {
       );
     }
 
-    const msgs: {speaker: string, text: string}[] = [];
-    displayContent.split('\n').forEach(line => {
-      const t = line.trim();
-      if (!t || isNoiseLine(t)) return;
-      const m = line.match(/^([^:：]{1,10})[:：]\s*(.*)$/);
-      if (m) {
-        const textPart = cleanChatNoise(m[2]).trim();
-        if (textPart) {
-          msgs.push({ speaker: m[1].trim(), text: textPart });
-        }
-      } else {
-        const cleanedLine = cleanChatNoise(line).trim();
-        if (cleanedLine) {
-          if (msgs.length) msgs[msgs.length - 1].text += '\n' + cleanedLine;
-          else msgs.push({ speaker: '—', text: cleanedLine });
-        }
-      }
-    });
-
-    if (speakerModeEnabled && msgs.length > 0 && msgs.some(m => m.speaker !== '—')) {
+    if (speakerModeEnabled && speakerMsgs.length > 0 && speakerMsgs.some(m => m.speaker !== '—')) {
+      const msgs = speakerMsgs;
       const allLines = msgs.flatMap(m => m.text.split('\n'));
       let globalLineIndex = 0;
 
@@ -1066,7 +1092,7 @@ export const MainContent = () => {
       );
     }
 
-    const lines = displayContent ? displayContent.split('\n') : [];
+    const lines = displayLines;
     if (writingMode === 'vertical') {
       return (
         <div className="vertical-card-fixed">
@@ -1096,10 +1122,8 @@ export const MainContent = () => {
                   searchQueries={searchQueries}
                   writingMode="vertical"
                   isPlayingAudio={isPlayingAudio}
-                  onPlayFromLine={i => {
-                    handleLinePlayOrStop(lines, i);
-                  }}
-                  onDoubleClickToEdit={toggleEdit}
+                  onPlayFromLine={handlePlainPlayFromLine}
+                  onDoubleClickToEdit={handleStableDoubleClickToEdit}
                   lang={lang}
                 />
               </div>
@@ -1126,10 +1150,8 @@ export const MainContent = () => {
           searchQueries={searchQueries}
           writingMode="horizontal"
           isPlayingAudio={isPlayingAudio}
-          onPlayFromLine={i => {
-            handleLinePlayOrStop(lines, i);
-          }}
-          onDoubleClickToEdit={toggleEdit}
+          onPlayFromLine={handlePlainPlayFromLine}
+          onDoubleClickToEdit={handleStableDoubleClickToEdit}
           lang={lang}
         />
       </div>
@@ -1594,64 +1616,37 @@ export const MainContent = () => {
                         id="mark-btn"
                         className={`tool-btn ${currentFileObj && fileMarks[currentFileObj.filename] ? 'has-mark' : ''}`}
                         onClick={() => setMarkPaletteOpen(prev => !prev)}
-                        title="マークを付ける / 変更"
+                        title={lang === 'en' ? 'Set / Change Mark' : 'マークを付ける / 変更'}
                       >
-                        {currentFileObj && fileMarks[currentFileObj.filename] ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            <span style={
-                              fileMarks[currentFileObj.filename] === '★' 
-                                ? { color: '#F59E0B' } 
-                                : fileMarks[currentFileObj.filename] === '✓' 
-                                  ? { color: '#10B981', fontWeight: 900 } 
-                                  : undefined
-                            }>
-                              {fileMarks[currentFileObj.filename]}
-                            </span>
-                            <span>マーク</span>
-                          </span>
-                        ) : (
-                          '☆ マーク'
-                        )}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          {currentFileObj && fileMarks[currentFileObj.filename] ? (
+                            <FileMarkIcon
+                              mark={fileMarks[currentFileObj.filename]}
+                              size={15}
+                              colors={markColors}
+                            />
+                          ) : (
+                            <MarkOutlineIcon size={14} />
+                          )}
+                          <span>{lang === 'en' ? 'Mark' : 'マーク'}</span>
+                        </span>
                       </button>
                       {markPaletteOpen && currentFileObj && (
-                        <div className="mark-palette-popup">
-                          <div className="mark-palette-items">
-                            {[
-                              { mark: '★', label: '星（★）', style: { color: '#F59E0B' } },
-                              { mark: '✓', label: 'チェック（✓）', style: { color: '#10B981', fontWeight: 900 } },
-                              { mark: '💡', label: '電球（💡）' },
-                              { mark: '📌', label: 'ピン（📌）' },
-                              { mark: '⚠️', label: '注意（⚠️）' },
-                            ].map(item => {
-                              const isMarkActive = fileMarks[currentFileObj.filename] === item.mark;
-                              return (
-                                <button
-                                  key={item.mark}
-                                  className={`mark-palette-btn ${isMarkActive ? 'active' : ''}`}
-                                  onClick={() => {
-                                    setFileMark(currentFileObj.filename, isMarkActive ? '' : item.mark);
-                                    setMarkPaletteOpen(false);
-                                  }}
-                                  title={item.label}
-                                  style={item.style}
-                                >
-                                  {item.mark}
-                                </button>
-                              );
-                            })}
-                            <div className="mark-palette-divider" />
-                            <button
-                              className="mark-palette-clear-btn"
-                              onClick={() => {
-                                setFileMark(currentFileObj.filename, '');
-                                setMarkPaletteOpen(false);
-                              }}
-                              title="マークを解除"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
+                        <MarkPickerGrid
+                          activeMark={fileMarks[currentFileObj.filename]}
+                          colors={markColors}
+                          lang={lang}
+                          className="mark-picker-align-left"
+                          onSelect={(markId) => {
+                            const currentNorm = normalizeMarkId(fileMarks[currentFileObj.filename]);
+                            setFileMark(currentFileObj.filename, currentNorm === markId ? '' : markId);
+                            setMarkPaletteOpen(false);
+                          }}
+                          onClear={() => {
+                            setFileMark(currentFileObj.filename, '');
+                            setMarkPaletteOpen(false);
+                          }}
+                        />
                       )}
                     </div>
 

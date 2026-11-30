@@ -3,6 +3,7 @@ import { useAppContext } from '../AppContext';
 import { THEMES, FONT_MAP, applyThemeStyle, getFolderColorForTheme, setFolderColorForTheme, getPaperSettingsForTheme, getMainBgWhiteForTheme, setMainBgWhiteForTheme, resetThemeToDefault, resetAllThemesToDefault, setAllThemesMainBgWhite } from '../theme';
 import { applySettingsToDOM } from '../settingsSync';
 import { loadFolderVisualSettings, saveFolderVisualSettings, FolderVisualSettings, FolderCoverStyle, FolderCoverLayout, FolderCoverPosition, parsePositionPercent, getCategoryTheme } from '../folderVisuals';
+import { FILE_MARK_DEFS, DEFAULT_MARK_COLORS, FileMarkIcon } from '../fileMarks';
 
 export const SettingsPanel = () => {
   const { 
@@ -10,7 +11,8 @@ export const SettingsPanel = () => {
     ttsSettings, updateTtsSettings, voiceRates, voices, paperMode, setPaperMode, 
     paperColor, setPaperColor, loadPaperForTheme, sidebarPosition, setSidebarPosition,
     showThumbnails, setShowThumbnails,
-    dirHandle, fileShortcuts, exportShortcutsJson, importShortcuts, syncShortcutsToFolder, showToast
+    dirHandle, fileShortcuts, exportShortcutsJson, importShortcuts, syncShortcutsToFolder, showToast,
+    markColors, setMarkColor, resetMarkColors, setAllMarkColorsMono
   } = useAppContext();
   const [tab, setTab] = useState<'text' | 'layout' | 'theme' | 'folder' | 'audio'>('text');
   const panelRef = useRef<HTMLDivElement>(null);
@@ -616,6 +618,97 @@ export const SettingsPanel = () => {
                   onChange={e => updateSetting('folderColor', e.target.value)} 
                   style={{ width: '28px', height: '28px', padding: 0, border: '1px solid var(--panel-border)', cursor: 'pointer', background: 'transparent', borderRadius: '0px' }}
                 />
+              </div>
+            </div>
+
+            {/* マークアイコン色設定（全12種） */}
+            <div className="setting-row" style={{ marginTop: '20px', paddingTop: '14px', borderTop: '1px solid var(--panel-tab-border)' }}>
+              <div className="setting-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
+                <span>{lang === 'en' ? 'Mark Icon Colors' : 'マークアイコン色設定'}</span>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <button
+                    type="button"
+                    onClick={setAllMarkColorsMono}
+                    title={lang === 'en' ? 'Match all marks to theme text color' : '全マークをテーマ文字色（単色）に統一'}
+                    style={{
+                      padding: '2px 7px',
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      border: '1px solid var(--panel-item-border)',
+                      background: 'var(--panel-item-bg)',
+                      color: 'var(--panel-text)',
+                      cursor: 'pointer',
+                      borderRadius: '0px',
+                    }}
+                  >
+                    {lang === 'en' ? 'All Mono' : '全単色'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetMarkColors()}
+                    title={lang === 'en' ? 'Reset all mark colors to defaults' : '全マークの色を初期値に戻す'}
+                    style={{
+                      padding: '2px 7px',
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      border: '1px solid var(--panel-item-border)',
+                      background: 'var(--panel-item-bg)',
+                      color: 'var(--panel-text)',
+                      cursor: 'pointer',
+                      borderRadius: '0px',
+                    }}
+                  >
+                    ↺ {lang === 'en' ? 'Reset' : '初期色'}
+                  </button>
+                </div>
+              </div>
+              <div className="mark-color-settings-grid">
+                {FILE_MARK_DEFS.map(def => {
+                  const currentColor = markColors[def.id] || def.defaultColor;
+                  const isMono = currentColor === 'currentColor';
+                  const isCustomized = currentColor !== DEFAULT_MARK_COLORS[def.id];
+                  const pickerValue = isMono ? def.defaultColor : currentColor;
+                  return (
+                    <div key={def.id} className="mark-color-setting-item">
+                      <div className="mark-color-setting-info">
+                        <span className="mark-color-setting-preview">
+                          <FileMarkIcon mark={def.id} size={17} colors={markColors} />
+                        </span>
+                        <span className="mark-color-setting-label">
+                          {lang === 'en' ? def.labelEn : def.labelJa}
+                        </span>
+                      </div>
+                      <div className="mark-color-setting-controls">
+                        <input
+                          type="color"
+                          value={pickerValue}
+                          onChange={e => setMarkColor(def.id, e.target.value)}
+                          title={lang === 'en' ? 'Pick color' : '色を選択'}
+                          className="mark-color-input"
+                          style={{ opacity: isMono ? 0.45 : 1 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setMarkColor(def.id, isMono ? def.defaultColor : 'currentColor')}
+                          className={`mark-color-mono-btn ${isMono ? 'active' : ''}`}
+                          title={lang === 'en' ? 'Toggle theme monochrome color' : 'テーマ文字色（単色）に切替'}
+                        >
+                          M
+                        </button>
+                        {isCustomized && (
+                          <button
+                            type="button"
+                            onClick={() => resetMarkColors(def.id)}
+                            className="mark-color-reset-btn"
+                            title={lang === 'en' ? 'Reset to default color' : '初期色に戻す'}
+                          >
+                            ↺
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

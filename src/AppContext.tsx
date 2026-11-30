@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { FileObj, PhysicalFolder, CategoryObj } from './types';
-import { loadFolderHandle, saveFolderHandle, saveFallbackData, loadFallbackData, parseFilename, loadFileMetaCache, saveFileMetaCache, CachedFileMeta, isImageFilename, isSupportedFilename, downloadFileBlob, sortFoldersHierarchically } from './utils';
+import { loadFolderHandle, saveFolderHandle, saveFallbackData, loadFallbackData, parseFilename, loadFileMetaCache, saveFileMetaCache, loadRecentFileContents, saveRecentFileContent, makeFileContentCacheKey, CachedFileMeta, isImageFilename, isSupportedFilename, downloadFileBlob, sortFoldersHierarchically } from './utils';
 import { THEMES, getPaperSettingsForTheme, setPaperModeForTheme, setPaperColorForTheme, getMainBgWhiteForTheme, setMainBgWhiteForTheme } from './theme';
 import { applySettingsToDOM } from './settingsSync';
 import { migrateFolderVisualSettings } from './folderVisuals';
+import { FileMarkId, FILE_MARK_DEFS, DEFAULT_MARK_COLORS, loadMarkColors, saveMarkColors } from './fileMarks';
 
 export interface ToastMessage {
   id: string;
@@ -143,6 +144,10 @@ export interface AppState {
   fileMarks: Record<string, string>;
   setFileMark: (filename: string, mark: string) => void;
   setBulkFileMarks: (filenames: string[], mark: string) => void;
+  markColors: Record<FileMarkId, string>;
+  setMarkColor: (markId: FileMarkId, color: string) => void;
+  resetMarkColors: (markId?: FileMarkId) => void;
+  setAllMarkColorsMono: () => void;
   hasPrevFile: boolean;
   hasNextFile: boolean;
   goToPrevFile: () => void;
@@ -265,7 +270,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [allCategories, setAllCategories] = useState<CategoryObj[]>([]);
   const [searchQueries, setSearchQueries] = useState<string[]>([]);
   
-  const [currentFileObj, setCurrentFileObj] = useState<FileObj | null>(null);
+  const [currentFileObj, setCurrentFileObjState] = useState<FileObj | null>(null);
+  const currentFileObjRef = useRef<FileObj | null>(null);
+  const setCurrentFileObj = (updater: FileObj | null | ((prev: FileObj | null) => FileObj | null)) => {
+    setCurrentFileObjState(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      currentFileObjRef.current = next;
+      return next;
+    });
+  };
   const [currentContent, setCurrentContent] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   
@@ -747,6 +760,35 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     });
   };
 
+  const [markColors, setMarkColorsState] = useState<Record<FileMarkId, string>>(() => loadMarkColors());
+
+  const setMarkColor = (markId: FileMarkId, color: string) => {
+    setMarkColorsState(prev => {
+      const next = { ...prev, [markId]: color };
+      saveMarkColors(next);
+      return next;
+    });
+  };
+
+  const resetMarkColors = (markId?: FileMarkId) => {
+    setMarkColorsState(prev => {
+      const next = markId
+        ? { ...prev, [markId]: DEFAULT_MARK_COLORS[markId] }
+        : { ...DEFAULT_MARK_COLORS };
+      saveMarkColors(next);
+      return next;
+    });
+  };
+
+  const setAllMarkColorsMono = () => {
+    const mono: Record<FileMarkId, string> = { ...DEFAULT_MARK_COLORS };
+    FILE_MARK_DEFS.forEach(def => {
+      mono[def.id] = 'currentColor';
+    });
+    setMarkColorsState(mono);
+    saveMarkColors(mono);
+  };
+
   const setSortMode = (mode: 'date' | 'name' | 'custom') => {
     setSortModeState(mode);
     localStorage.setItem('lv_sortMode', mode);
@@ -1005,21 +1047,28 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       // 1. IndexedDBから超高速メタデータキャッシュを先行読み込み（画面0秒復元）
       let hasCachedFiles = false;
       try {
-        const metaCache = await loadFileMetaCache();
+        const [metaCache, recentContents] = await Promise.all([
+          loadFileMetaCache(),
+          loadRecentFileContents()
+        ]);
         if (metaCache && metaCache.files && metaCache.files.length > 0) {
-          const cachedFiles: FileObj[] = metaCache.files.map(cf => ({
-            filename: cf.filename,
-            handle: null,
-            category: cf.category,
-            folderHandle: null,
-            date: cf.date,
-            time: cf.time,
-            title: cf.title,
-            dateSource: cf.dateSource,
-            content: cf.snippet || '',
-            isPartialContent: true,
-            isImage: isImageFilename(cf.filename)
-          }));
+          const cachedFiles: FileObj[] = metaCache.files.map(cf => {
+            const cacheKey = makeFileContentCacheKey(cf.category, cf.filename);
+            const fullCached = recentContents[cacheKey]?.content;
+            return {
+              filename: cf.filename,
+              handle: null,
+              category: cf.category,
+              folderHandle: null,
+              date: cf.date,
+              time: cf.time,
+              title: cf.title,
+              dateSource: cf.dateSource,
+              content: fullCached || cf.snippet || '',
+              isPartialContent: true,
+              isImage: isImageFilename(cf.filename)
+            };
+          });
           const cachedPFolders: PhysicalFolder[] = (metaCache.pFolders || []).map(pf => ({
             name: pf.name,
             handle: null
@@ -1172,11 +1221,61 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
 
   const loadFiles = async (handle: any, overrideShortcuts?: Record<string, string[]>) => {
     const currentSessionId = ++loadSessionIdRef.current;
+
+    // 【最優先: 現在表示中／前回開いていた1ファイルだけ先に直接パスで即座に読み込む】
+    // 全フォルダー走査（100+フォルダー）を待たずに数msで全文を表示し、3〜4行スニペットで止まる現象を解消
+    const directLoadedMap = new Map<string, string>();
+    const priorityLoadPromise = (async () => {
+      try {
+        let targetCat: string | null = null;
+        let targetName: string | null = null;
+        const cur = currentFileObjRef.current;
+        if (cur && !cur.isImage) {
+          targetCat = cur.isShortcut ? (cur.originalCategory || null) : (cur.category || null);
+          targetName = cur.isShortcut ? (cur.originalFilename || cur.filename) : cur.filename;
+        } else {
+          const lastLocRaw = localStorage.getItem('lv_lastLocation');
+          if (lastLocRaw) {
+            const parsed = JSON.parse(lastLocRaw);
+            if (parsed?.type === 'file' && parsed.filename && !isImageFilename(parsed.filename)) {
+              targetCat = parsed.category || null;
+              targetName = parsed.filename;
+            }
+          }
+        }
+        if (!targetName || isImageFilename(targetName)) return;
+        const targetDir = targetCat ? await getDirectoryHandleByPath(handle, targetCat, false) : handle;
+        const fileHandle = await targetDir.getFileHandle(targetName, { create: false });
+        const file = await fileHandle.getFile();
+        const text = await file.text();
+        if (loadSessionIdRef.current !== currentSessionId) return;
+        const key = makeFileContentCacheKey(targetCat, targetName);
+        directLoadedMap.set(key, text);
+        saveRecentFileContent(key, text);
+        // すでに同じファイルが開かれていれば即座に全文へ差し替え
+        const activeNow = currentFileObjRef.current;
+        if (activeNow) {
+          const activeOrigCat = activeNow.isShortcut ? (activeNow.originalCategory || null) : (activeNow.category || null);
+          const activeOrigName = activeNow.isShortcut ? (activeNow.originalFilename || activeNow.filename) : activeNow.filename;
+          if (activeOrigName === targetName && (activeOrigCat || null) === (targetCat || null)) {
+            activeNow.content = text;
+            activeNow.isPartialContent = false;
+            activeNow.handle = fileHandle;
+            setCurrentContent(text);
+          }
+        }
+      } catch {
+        // 削除・移動済み等の場合は通常走査にフォールバック
+      }
+    })();
+
     const entries: {handle: any, category: string | null, folderHandle: any | null}[] = [];
     const pFolders: PhysicalFolder[] = [];
     
+    // サブフォルダーを並列走査して2000件超のディレクトリスキャンを高速化
     async function collect(dirH: any, currentCat: string | null) {
       if (!dirH.values) return;
+      const subDirs: { item: any; nextCat: string }[] = [];
       for await (const item of dirH.values()) {
         if (item.kind === 'file' && isSupportedFilename(item.name)) {
           entries.push({ handle: item, category: currentCat, folderHandle: currentCat ? dirH : null });
@@ -1184,27 +1283,34 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
           if (item.name.startsWith('.')) continue; // ignore hidden folders like .git
           const nextCat = currentCat ? `${currentCat}/${item.name}` : item.name;
           pFolders.push({ name: nextCat, handle: item });
-          await collect(item, nextCat);
+          subDirs.push({ item, nextCat });
         }
       }
+      if (subDirs.length > 0) {
+        await Promise.all(subDirs.map(sd => collect(sd.item, sd.nextCat)));
+      }
     }
-    await collect(handle, null);
+    await Promise.all([collect(handle, null), priorityLoadPromise]);
     
     pFolders.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
     
     // 【第1段階: メタデータ先行即時生成 ＆ キャッシュ引き継ぎ】
-    // 全文読み込み済みのrawFilesのみ本文を引き継ぎ、100文字スニペットキャッシュ(isPartialContent)は再読み込み対象にする
+    // 全文読み込み済みのrawFilesおよび直前ダイレクト読み込み済みの本文を引き継ぐ
     const existingMap = new Map<string, FileObj>(rawFilesRef.current.map(f => [(f.category || '') + '::' + f.filename, f]));
 
     const initialFiles: FileObj[] = entries.map(entry => {
       const p = parseFilename(entry.handle.name);
       const isImg = isImageFilename(entry.handle.name);
-      const existing = existingMap.get((entry.category || '') + '::' + entry.handle.name);
-      const hasFullExistingContent = !!(existing && !existing.isPartialContent);
+      const mapKey = (entry.category || '') + '::' + entry.handle.name;
+      const existing = existingMap.get(mapKey);
+      const directContent = directLoadedMap.get(mapKey);
+      const hasFullExistingContent = !!(directContent !== undefined || (existing && !existing.isPartialContent));
       const date = p.date || existing?.date || '';
       const time = p.time || existing?.time || '';
       const title = p.title || existing?.title || entry.handle.name.replace(/\.[^.]+$/,'');
-      const content = hasFullExistingContent ? existing.content : (existing?.content || '');
+      const content = directContent !== undefined
+        ? directContent
+        : (hasFullExistingContent ? existing!.content : (existing?.content || ''));
       const isPartialContent = isImg ? false : !hasFullExistingContent;
       return { 
         filename: entry.handle.name, 
@@ -1221,8 +1327,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       };
     });
 
-    // ファイル名から日付が取れなかった少数のファイル（00_... 等）のOS更新日時を即座に並列取得（10ms程度）
-    // これにより画面表示直後の並び順ガタつき（日付確定による並び替えのジャンプ）を完全防止
+    // ファイル名から日付が取れなかった少数のファイル（00_... 等）のOS更新日時を並列取得
     const dateMissingFiles = initialFiles.filter(f => !f.date && f.handle);
     if (dateMissingFiles.length > 0) {
       await Promise.all(dateMissingFiles.map(async f => {
@@ -1242,17 +1347,18 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       return dtB.localeCompare(dtA);
     });
 
-    // 【ダイジェスト・本文スニペットの先行即時取得】
-    // 初回表示時に「.txtの後ろのダイジェスト」が後からピョコッと表示されて不自然になるのを防ぐため、
-    // 画面に即時表示される上位80件のテキストファイルの本文を先行ロード（約15ms）
-    const prioritySnippetFiles = initialFiles.filter(f => !f.isImage && f.isPartialContent && f.handle).slice(0, 80);
+    // 【ダイジェスト用の超軽量スニペット先行取得】
+    // 全文(file.text)を80件待たず、まだスニペットが無い上位40件だけ先頭512バイトのみを高速取得（大きなファイルでも一瞬）
+    const prioritySnippetFiles = initialFiles
+      .filter(f => !f.isImage && f.isPartialContent && !f.content && f.handle)
+      .slice(0, 40);
     if (prioritySnippetFiles.length > 0) {
       await Promise.all(prioritySnippetFiles.map(async f => {
         try {
           if (f.handle) {
             const file = await f.handle.getFile();
-            f.content = await file.text();
-            f.isPartialContent = false;
+            f.content = await file.slice(0, 512).text();
+            // 先頭のみ取得なので isPartialContent は true のまま維持（クリック時に全文即読込）
           }
         } catch(e) {}
       }));
@@ -1385,11 +1491,11 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
           setBackgroundProgress({ loaded: totalLoaded, total: initialFiles.length });
         }
 
-        // メインスレッドのUI描画を優先するためわずかにインターバル
-        await new Promise(r => setTimeout(r, 6));
+        // メインスレッドのUI描画を優先するため1フレーム分インターバル
+        await new Promise(r => setTimeout(r, 16));
 
-        // 適度な間隔（150件ごと、または全件完了時）で画面データを静かに同期
-        if ((i + chunkSize >= initialFiles.length) || (i > 0 && i % 150 === 0)) {
+        // 適度な間隔（300件ごと、または全件完了時）で画面データを静かに同期
+        if ((i + chunkSize >= initialFiles.length) || (i > 0 && i % 300 === 0)) {
           if (loadSessionIdRef.current === currentSessionId) {
             setRawFiles([...initialFiles]);
             setAllFiles(prev => {
@@ -1679,6 +1785,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
         f.isPartialContent = false;
         const origCat = f.isShortcut ? (f.originalCategory || null) : (f.category || null);
         const origName = f.isShortcut ? (f.originalFilename || f.filename) : f.filename;
+        saveRecentFileContent(makeFileContentCacheKey(origCat, origName), content);
         const rawMatch = rawFilesRef.current.find(rf => (rf.category || null) === origCat && rf.filename === origName);
         if (rawMatch) {
           rawMatch.content = content;
@@ -1692,6 +1799,21 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
         }
       } catch (e) {
         console.warn('On-demand file read failed:', e);
+      }
+    } else if (!isImg) {
+      const origCat = f.isShortcut ? (f.originalCategory || null) : (f.category || null);
+      const origName = f.isShortcut ? (f.originalFilename || f.filename) : f.filename;
+      const cacheKey = makeFileContentCacheKey(origCat, origName);
+      if (f.isPartialContent && !f.handle) {
+        try {
+          const recentMap = await loadRecentFileContents();
+          if (recentMap[cacheKey]?.content) {
+            content = recentMap[cacheKey].content;
+            f.content = content;
+          }
+        } catch {}
+      } else if (content && !f.isPartialContent) {
+        saveRecentFileContent(cacheKey, content);
       }
     }
     setCurrentFileObj(f);
@@ -1731,6 +1853,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       }
       const origCat = currentFileObj.isShortcut ? (currentFileObj.originalCategory || '') : (currentFileObj.category || '');
       const origName = currentFileObj.isShortcut ? (currentFileObj.originalFilename || currentFileObj.filename) : currentFileObj.filename;
+      saveRecentFileContent(makeFileContentCacheKey(origCat || null, origName), newContent);
 
       const updated = { ...currentFileObj, content: newContent, isPartialContent: false };
       setCurrentFileObj(updated);
@@ -3479,7 +3602,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       paperMode, paperColor, setPaperColor, setPaperMode, togglePaperMode, loadPaperForTheme,
       mainBgWhite, setMainBgWhite, toggleMainBgWhite,
       sidebarPosition, setSidebarPosition, toggleSidebarPosition,
-      fileMarks, setFileMark, setBulkFileMarks, hasPrevFile, hasNextFile, goToPrevFile, goToNextFile,
+      fileMarks, setFileMark, setBulkFileMarks, markColors, setMarkColor, resetMarkColors, setAllMarkColorsMono, hasPrevFile, hasNextFile, goToPrevFile, goToNextFile,
       isResuming, pendingResumeHandle, resumeSavedFolder,
       isBackgroundLoading, backgroundProgress,
       showThumbnails, setShowThumbnails, toggleShowThumbnails,

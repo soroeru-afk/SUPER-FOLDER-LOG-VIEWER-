@@ -4,6 +4,7 @@ const IDB_KEY = 'lastFolder';
 const IDB_STORE_FALLBACK = 'fallback_files';
 const IDB_STORE_FILE_CACHE = 'file_cache';
 const IDB_KEY_METADATA = 'metadata_cache';
+const IDB_KEY_RECENT_CONTENTS = 'recent_file_contents';
 
 export async function openIDB(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
@@ -41,6 +42,66 @@ export interface FileMetadataCache {
   files: CachedFileMeta[];
   savedAt: number;
   shortcuts?: Record<string, string[]>;
+}
+
+export interface RecentContentEntry {
+  content: string;
+  updatedAt: number;
+}
+
+export type RecentFileContentsMap = Record<string, RecentContentEntry>;
+
+let recentContentsMemCache: RecentFileContentsMap | null = null;
+
+export function makeFileContentCacheKey(category: string | null | undefined, filename: string): string {
+  return `${category || ''}::${filename}`;
+}
+
+export async function loadRecentFileContents(): Promise<RecentFileContentsMap> {
+  if (recentContentsMemCache) return recentContentsMemCache;
+  try {
+    const db = await openIDB();
+    return await new Promise(res => {
+      const tx = db.transaction(IDB_STORE_FILE_CACHE, 'readonly');
+      const req = tx.objectStore(IDB_STORE_FILE_CACHE).get(IDB_KEY_RECENT_CONTENTS);
+      req.onsuccess = (e: any) => {
+        const val = (e.target.result && typeof e.target.result === 'object') ? e.target.result : {};
+        recentContentsMemCache = val;
+        res(val);
+      };
+      req.onerror = () => res({});
+    });
+  } catch {
+    return {};
+  }
+}
+
+export async function saveRecentFileContent(key: string, content: string): Promise<void> {
+  if (!key || !content) return;
+  // 極端に巨大なバイナリ級ファイル（2MB超）はIDBキャッシュ対象外にして軽快さを維持
+  if (content.length > 2_000_000) return;
+  try {
+    const current = { ...(await loadRecentFileContents()) };
+    current[key] = { content, updatedAt: Date.now() };
+    // 直近20ファイルのみ保持（LRU）
+    const entries = Object.entries(current);
+    if (entries.length > 20) {
+      entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+      const trimmed: RecentFileContentsMap = {};
+      entries.slice(0, 20).forEach(([k, v]) => {
+        trimmed[k] = v;
+      });
+      recentContentsMemCache = trimmed;
+    } else {
+      recentContentsMemCache = current;
+    }
+    const db = await openIDB();
+    db.transaction(IDB_STORE_FILE_CACHE, 'readwrite')
+      .objectStore(IDB_STORE_FILE_CACHE)
+      .put(recentContentsMemCache, IDB_KEY_RECENT_CONTENTS);
+  } catch (e) {
+    console.warn('Failed to save recent file content cache:', e);
+  }
 }
 
 export async function saveFileMetaCache(cache: FileMetadataCache) {

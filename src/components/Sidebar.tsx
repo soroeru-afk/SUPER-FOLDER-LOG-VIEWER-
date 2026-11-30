@@ -4,6 +4,7 @@ import { SearchIcon, FolderIcon, FoldersStackIcon, RefreshIcon, HighlightIcon, S
 import { FileObj } from '../types';
 import { highlightText, escHtml, isImageFilename } from '../utils';
 import { ImageThumbnail } from './ImageThumbnail';
+import { FileMarkIcon, MarkOutlineIcon, MarkPickerGrid, getMarkDef } from '../fileMarks';
 
 export const Sidebar = () => {
   const {
@@ -20,7 +21,7 @@ export const Sidebar = () => {
     lang, setLang, t,
     sortMode, sortDirection, setSortMode, setSortDirection,
     customFolderOrders,
-    fileMarks, setBulkFileMarks, isResuming, pendingResumeHandle, resumeSavedFolder,
+    fileMarks, setBulkFileMarks, markColors, isResuming, pendingResumeHandle, resumeSavedFolder,
     openExplorer, explorerCategory, viewMode, setViewMode,
     canGoBack, canGoForward, goBack, goForward,
     sidebarPosition, toggleSidebarPosition,
@@ -101,18 +102,11 @@ export const Sidebar = () => {
 
   const renderMarkBadge = (mark: string) => {
     if (!mark) return null;
-    let markClass = 'file-mark-badge';
-    let markStyle: React.CSSProperties = {};
-    if (mark === '★') {
-      markClass += ' mark-star';
-      markStyle = { color: '#F59E0B' };
-    } else if (mark === '✓') {
-      markClass += ' mark-check';
-      markStyle = { color: '#10B981', fontWeight: 900 };
-    }
+    const def = getMarkDef(mark);
+    const label = def ? (lang === 'en' ? def.labelEn : def.labelJa) : mark;
     return (
-      <span className={markClass} style={markStyle} title={`マーク: ${mark}`}>
-        {mark}
+      <span className="file-mark-badge" title={`${lang === 'en' ? 'Mark' : 'マーク'}: ${label}`}>
+        <FileMarkIcon mark={mark} size={16} colors={markColors} />
       </span>
     );
   };
@@ -1076,58 +1070,36 @@ export const Sidebar = () => {
                 onClick={() => setBulkMarkOpen(!bulkMarkOpen)}
                 title={lang === 'en' ? 'Set mark for selected files' : '選択した項目にマークを付ける'}
               >
-                <span style={{ color: '#F59E0B' }}>★</span>
+                <MarkOutlineIcon size={12} style={{ color: '#F59E0B' }} />
                 <span>{lang === 'en' ? 'Mark' : 'マーク'}</span>
                 <span style={{ fontSize: '9px', opacity: 0.8 }}>▼</span>
               </button>
 
               {bulkMarkOpen && (
-                <div className="bulk-mark-palette-popup">
-                  <div className="bulk-mark-palette-title">
-                    {lang === 'en' ? 'Mark selected' : 'マークを選択'}
-                  </div>
-                  <div className="bulk-mark-palette-items">
-                    {[
-                      { mark: '★', label: lang === 'en' ? 'Star (★)' : '星（★）', style: { color: '#F59E0B' } },
-                      { mark: '✓', label: lang === 'en' ? 'Check (✓)' : 'チェック（✓）', style: { color: '#10B981', fontWeight: 'bold' } },
-                      { mark: '💡', label: lang === 'en' ? 'Idea (💡)' : '電球（💡）' },
-                      { mark: '📌', label: lang === 'en' ? 'Pin (📌)' : 'ピン（📌）' },
-                      { mark: '⚠️', label: lang === 'en' ? 'Warn (⚠️)' : '注意（⚠️）' },
-                    ].map(item => (
-                      <button
-                        key={item.mark}
-                        className="bulk-mark-item-btn"
-                        onClick={() => {
-                          const fileNames = Array.from(selectedFiles).map((k: unknown) => {
-                            const str = String(k);
-                            const parts = str.split('::');
-                            return parts.length > 1 ? parts[1] : str;
-                          });
-                          setBulkFileMarks(fileNames, item.mark);
-                          setBulkMarkOpen(false);
-                        }}
-                      >
-                        <span className="mark-symbol" style={item.style}>{item.mark}</span>
-                        <span className="mark-label">{item.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="bulk-mark-palette-divider" />
-                  <button
-                    className="bulk-mark-clear-btn"
-                    onClick={() => {
-                      const fileNames = Array.from(selectedFiles).map((k: unknown) => {
-                        const str = String(k);
-                        const parts = str.split('::');
-                        return parts.length > 1 ? parts[1] : str;
-                      });
-                      setBulkFileMarks(fileNames, '');
-                      setBulkMarkOpen(false);
-                    }}
-                  >
-                    ✕ {lang === 'en' ? 'Remove Marks' : 'マークを解除'}
-                  </button>
-                </div>
+                <MarkPickerGrid
+                  colors={markColors}
+                  lang={lang}
+                  title={lang === 'en' ? 'Mark selected' : 'マークを選択'}
+                  className="mark-picker-popup-up"
+                  onSelect={(markId) => {
+                    const fileNames = Array.from(selectedFiles).map((k: unknown) => {
+                      const str = String(k);
+                      const parts = str.split('::');
+                      return parts.length > 1 ? parts[1] : str;
+                    });
+                    setBulkFileMarks(fileNames, markId);
+                    setBulkMarkOpen(false);
+                  }}
+                  onClear={() => {
+                    const fileNames = Array.from(selectedFiles).map((k: unknown) => {
+                      const str = String(k);
+                      const parts = str.split('::');
+                      return parts.length > 1 ? parts[1] : str;
+                    });
+                    setBulkFileMarks(fileNames, '');
+                    setBulkMarkOpen(false);
+                  }}
+                />
               )}
             </div>
 

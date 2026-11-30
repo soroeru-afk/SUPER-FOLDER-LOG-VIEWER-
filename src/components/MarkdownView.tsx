@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { MarkdownBlock, parseMarkdown, formatInlineMarkdown } from '../markdownParser';
 
 interface MarkdownViewProps {
@@ -11,7 +11,35 @@ interface MarkdownViewProps {
   lang: 'en' | 'ja';
 }
 
-export const MarkdownView: React.FC<MarkdownViewProps> = ({
+// 直近25件のMarkdownパース結果をメモリにキャッシュ（一度閉じて開き直した際の再解析コストを削減）
+const PARSE_LRU_LIMIT = 25;
+const parsedBlocksCache = new Map<string, MarkdownBlock[]>();
+
+function getCachedParsedBlocks(content: string): MarkdownBlock[] {
+  if (!content) return [];
+  const cacheKey = `${content.length}:${content.slice(0, 64)}:${content.slice(-64)}`;
+  const cached = parsedBlocksCache.get(cacheKey);
+  if (cached) {
+    // LRU更新
+    parsedBlocksCache.delete(cacheKey);
+    parsedBlocksCache.set(cacheKey, cached);
+    return cached;
+  }
+  const parsed = parseMarkdown(content);
+  parsedBlocksCache.set(cacheKey, parsed);
+  if (parsedBlocksCache.size > PARSE_LRU_LIMIT) {
+    const oldestKey = parsedBlocksCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      parsedBlocksCache.delete(oldestKey);
+    }
+  }
+  return parsed;
+}
+
+const INITIAL_CHUNK_BLOCKS = 260;
+const NEXT_CHUNK_BLOCKS = 320;
+
+export const MarkdownView: React.FC<MarkdownViewProps> = React.memo(({
   content,
   searchQueries,
   writingMode = 'horizontal',
@@ -20,14 +48,40 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
   onDoubleClickToEdit,
   lang
 }) => {
-  const blocks = React.useMemo(() => parseMarkdown(content), [content]);
+  const blocks = React.useMemo(() => getCachedParsedBlocks(content), [content]);
   const isVertical = writingMode === 'vertical';
+  const shouldChunk = !isVertical && searchQueries.length === 0 && blocks.length > INITIAL_CHUNK_BLOCKS;
+
+  const [renderedCount, setRenderedCount] = useState<number>(() =>
+    shouldChunk ? INITIAL_CHUNK_BLOCKS : blocks.length
+  );
+
+  useEffect(() => {
+    if (!shouldChunk) {
+      setRenderedCount(blocks.length);
+      return;
+    }
+    setRenderedCount(INITIAL_CHUNK_BLOCKS);
+    let rafId = 0;
+    let current = INITIAL_CHUNK_BLOCKS;
+    const step = () => {
+      current = Math.min(current + NEXT_CHUNK_BLOCKS, blocks.length);
+      setRenderedCount(current);
+      if (current < blocks.length) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [blocks, shouldChunk]);
+
   const tooltipText = isPlayingAudio 
     ? (lang === 'en' ? 'Click to stop reading' : 'クリックして停止') 
     : (lang === 'en' ? 'Click to read' : 'クリックして読み上げ');
 
-  // 全行の配列（読み上げインデックス用）
-  const allLines = React.useMemo(() => (content ? content.split('\n') : []), [content]);
+  const visibleBlocks = shouldChunk ? blocks.slice(0, renderedCount) : blocks;
 
   let currentLineIndex = 0;
 
@@ -43,7 +97,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
       }}
       title={lang === 'en' ? 'Double-click to edit' : 'ダブルクリックで編集モードに切り替え'}
     >
-      {blocks.map((block, blockIndex) => {
+      {visibleBlocks.map((block, blockIndex) => {
         if (block.type === 'table') {
           const tableStartLine = currentLineIndex;
           currentLineIndex += block.rawLines.length;
@@ -387,4 +441,4 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
       })}
     </div>
   );
-};
+});

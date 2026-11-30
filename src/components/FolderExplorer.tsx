@@ -18,6 +18,7 @@ import {
   preloadCoverImages
 } from '../folderVisuals';
 import { ThemeQuickToggle } from './ThemeQuickToggle';
+import { FileMarkIcon, MarkOutlineIcon, MarkPickerGrid, getMarkDef } from '../fileMarks';
 
 export const FolderExplorer: React.FC = () => {
   const {
@@ -38,6 +39,7 @@ export const FolderExplorer: React.FC = () => {
     resetFolderCustomFolderOrder,
     fileMarks,
     setBulkFileMarks,
+    markColors,
     t,
     lang,
     createNewFile,
@@ -969,7 +971,7 @@ export const FolderExplorer: React.FC = () => {
       return;
     }
     const names = (Array.from(selectedFileMap.values()) as FileObj[]).map(f => f.filename);
-    setBulkFileMarks(names, markSymbol);
+    setBulkFileMarks(names, markSymbol || '');
     setBulkMarkOpen(false);
   };
 
@@ -1005,14 +1007,7 @@ export const FolderExplorer: React.FC = () => {
     openMovePanel(e, 'bulk', 'duplicate');
   };
 
-  const MARK_OPTIONS: { mark: string | null; label: string; icon: string }[] = [
-    { mark: '★', label: lang === 'en' ? 'Star' : '星マーク', icon: '★' },
-    { mark: '✓', label: lang === 'en' ? 'Check' : 'チェック', icon: '✓' },
-    { mark: '💡', label: lang === 'en' ? 'Idea' : 'アイデア', icon: '💡' },
-    { mark: '📌', label: lang === 'en' ? 'Pin' : 'ピン留め', icon: '📌' },
-    { mark: '⚠️', label: lang === 'en' ? 'Alert' : '注意', icon: '⚠️' },
-    { mark: null, label: lang === 'en' ? 'Clear' : 'マーク解除', icon: '✕' },
-  ];
+
 
   // 上の階層へ戻るパスを算出
   const handleGoUp = () => {
@@ -1177,7 +1172,15 @@ export const FolderExplorer: React.FC = () => {
                 </span>
               );
             })()}
-            {mark && <span className="article-mark-badge">{mark}</span>}
+            {mark && (() => {
+              const def = getMarkDef(mark);
+              const label = def ? (lang === 'en' ? def.labelEn : def.labelJa) : mark;
+              return (
+                <span className="article-mark-badge" title={`${lang === 'en' ? 'Mark' : 'マーク'}: ${label}`}>
+                  <FileMarkIcon mark={mark} size={15} colors={markColors} />
+                </span>
+              );
+            })()}
             {f.date && (
               <span className="article-date-badge">
                 {f.date}
@@ -1457,7 +1460,15 @@ export const FolderExplorer: React.FC = () => {
                   </span>
                 );
               })()}
-              {mark && <span className="article-mark-badge" style={{ marginRight: '6px' }}>{mark}</span>}
+              {mark && (() => {
+                const def = getMarkDef(mark);
+                const label = def ? (lang === 'en' ? def.labelEn : def.labelJa) : mark;
+                return (
+                  <span className="article-mark-badge" style={{ marginRight: '6px' }} title={`${lang === 'en' ? 'Mark' : 'マーク'}: ${label}`}>
+                    <FileMarkIcon mark={mark} size={15} colors={markColors} />
+                  </span>
+                );
+              })()}
               <span className="article-list-title" title={f.title || f.filename}>
                 {isImageFilename(f.filename) && (
                   <span style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle', marginRight: '5px' }}>
@@ -1751,7 +1762,7 @@ export const FolderExplorer: React.FC = () => {
             </button>
           </div>
 
-          {/* ☆ マーク ドロップダウン */}
+          {/* マーク ドロップダウン */}
           <div style={{ position: 'relative', zIndex: 100 }} ref={bulkMarkRef}>
             <button
               type="button"
@@ -1759,29 +1770,20 @@ export const FolderExplorer: React.FC = () => {
               onClick={() => setBulkMarkOpen(!bulkMarkOpen)}
               title={lang === 'en' ? 'Set mark for selected files' : '選択したファイルにマークをつける'}
             >
-              <span>☆ {lang === 'en' ? 'Mark' : 'マーク'}</span>
+              <MarkOutlineIcon size={12} />
+              <span>{lang === 'en' ? 'Mark' : 'マーク'}</span>
               <span style={{ fontSize: '9px', opacity: 0.8 }}>▼</span>
             </button>
 
             {bulkMarkOpen && (
-              <div className="explorer-bulk-mark-popup" onClick={e => e.stopPropagation()}>
-                <div className="explorer-mark-popup-header">
-                  {lang === 'en' ? 'Mark selected files' : '選択したファイルにマーク'}
-                </div>
-                <div className="explorer-mark-popup-grid">
-                  {MARK_OPTIONS.map(opt => (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      className="explorer-mark-item-btn"
-                      onClick={() => handleApplyBulkMark(opt.mark)}
-                    >
-                      <span className="mark-item-icon">{opt.icon}</span>
-                      <span className="mark-item-label">{opt.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <MarkPickerGrid
+                colors={markColors}
+                lang={lang}
+                title={lang === 'en' ? 'Mark selected files' : '選択ファイルにマーク'}
+                className="mark-picker-align-right"
+                onSelect={(markId) => handleApplyBulkMark(markId)}
+                onClear={() => handleApplyBulkMark(null)}
+              />
             )}
           </div>
 
