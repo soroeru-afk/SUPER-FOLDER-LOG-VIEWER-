@@ -30,6 +30,10 @@ export function applySettingsToDOM() {
     themeKey = 'peper';
     localStorage.setItem('lv_theme', 'peper');
   }
+  if (themeKey === 'rose') {
+    themeKey = 'gray';
+    localStorage.setItem('lv_theme', 'gray');
+  }
   document.documentElement.style.setProperty('--sidebar-title-size', (localStorage.getItem('lv_sbTitleSize') || '13') + 'px');
   document.documentElement.style.setProperty('--sb-category-size', (localStorage.getItem('lv_sbCatSize') || '10') + 'px');
   document.documentElement.style.setProperty('--sb-folder-color', getFolderColorForTheme(themeKey));

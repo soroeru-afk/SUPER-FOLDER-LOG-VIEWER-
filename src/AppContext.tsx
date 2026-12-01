@@ -609,18 +609,24 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       t = 'peper';
       localStorage.setItem('lv_theme', 'peper');
     }
+    if (t === 'rose') {
+      t = 'gray';
+      localStorage.setItem('lv_theme', 'gray');
+    }
     return t || 'mono';
   };
 
   const [paperMode, setPaperModeState] = useState<boolean>(() => {
     let theme = (localStorage.getItem('lv_theme') === 'ocean' || localStorage.getItem('lv_theme') === 'dark' ? 'black' : localStorage.getItem('lv_theme')) || 'mono';
     if (theme === 'sepia' || theme === 'paper') theme = 'peper';
+    if (theme === 'rose') theme = 'gray';
     return getPaperSettingsForTheme(theme).mode;
   });
 
   const [paperColor, setPaperColorState] = useState<'beige' | 'white'>(() => {
     let theme = (localStorage.getItem('lv_theme') === 'ocean' || localStorage.getItem('lv_theme') === 'dark' ? 'black' : localStorage.getItem('lv_theme')) || 'mono';
     if (theme === 'sepia' || theme === 'paper') theme = 'peper';
+    if (theme === 'rose') theme = 'gray';
     return getPaperSettingsForTheme(theme).color;
   });
 
@@ -654,6 +660,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [mainBgWhite, setMainBgWhiteState] = useState<boolean>(() => {
     let theme = (localStorage.getItem('lv_theme') === 'ocean' || localStorage.getItem('lv_theme') === 'dark' ? 'black' : localStorage.getItem('lv_theme')) || 'mono';
     if (theme === 'sepia' || theme === 'paper') theme = 'peper';
+    if (theme === 'rose') theme = 'gray';
     return getMainBgWhiteForTheme(theme);
   });
 
@@ -679,6 +686,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const setTheme = (themeKey: string) => {
     let finalKey = (themeKey === 'ocean' || themeKey === 'dark' ? 'black' : themeKey) || 'mono';
     if (finalKey === 'sepia' || finalKey === 'paper') finalKey = 'peper';
+    if (finalKey === 'rose') finalKey = 'gray';
     localStorage.setItem('lv_theme', finalKey);
     setCurrentThemeState(finalKey);
     const ps = getPaperSettingsForTheme(finalKey);

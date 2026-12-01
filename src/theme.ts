@@ -76,7 +76,43 @@ export const THEMES: Record<string, any> = {
   },
   red: { label: 'RED', sbBg: '#0A0101', sbMain: '#FFFFFF', mainBg: '#140202', mainCard: '#210404', mainText: '#CCCCCC', cardBorder: '#380A0A', sbAccent: '#EF4444', dateAccent: '#FCA5A5', footerBg: 'rgba(20,2,2,0.9)', footerBorder: '#380A0A', scrollbar: 'rgba(255,255,255,0.22)', summaryBg: '#210404', summaryBorder: '#5C1010', summaryText: '#FCA5A5', summaryLabel: '#EF4444', btnBg: '#210404', btnText: '#FFFFFF', btnBorder: '#380A0A', btnHover: '#2D0606', panelBg: '#0A0101', panelBorder: 'rgba(255,255,255,0.1)', panelText: 'rgba(255,255,255,0.9)', panelMuted: 'rgba(255,255,255,0.45)', panelTabActive: '#FFFFFF', panelTabBorder: 'rgba(255,255,255,0.1)', panelItemBg: 'rgba(255,255,255,0.05)', panelItemBorder: 'rgba(255,255,255,0.1)', panelSliderBg: 'rgba(255,255,255,0.15)', panelScrollbar: 'rgba(255,255,255,0.15)', sbItemOpacity: '0.9', sbCategoryOpacity: '0.85', sbMutedOverride: '#FCA5A5', isDark: true, defaultFolderColor: '#EF4444' },
   mono: { label: 'MONO', sbBg: '#0A0A0A', sbMain: '#CCCCCC', mainBg: '#F3F4F6', mainCard: '#FFFFFF', mainText: '#111827', cardBorder: '#E5E7EB', sbAccent: '#888888', dateAccent: '#6B7280', footerBg: 'rgba(243,244,246,0.8)', footerBorder: '#E5E7EB', scrollbar: 'rgba(0,0,0,0.22)', summaryBg: '#F9FAFB', summaryBorder: '#E5E7EB', summaryText: '#111827', summaryLabel: '#4B5563', btnBg: '#FFFFFF', btnText: '#111827', btnBorder: '#E5E7EB', btnHover: '#F3F4F6', panelBg: '#FFFFFF', panelBorder: 'rgba(0,0,0,0.10)', panelText: 'rgba(17,24,39,0.85)', panelMuted: 'rgba(17,24,39,0.4)', panelTabActive: '#111827', panelTabBorder: 'rgba(0,0,0,0.07)', panelItemBg: 'rgba(0,0,0,0.04)', panelItemBorder: 'rgba(0,0,0,0.09)', panelSliderBg: 'rgba(0,0,0,0.10)', panelScrollbar: 'rgba(0,0,0,0.10)', sbItemOpacity: '0.9', sbCategoryOpacity: '0.85', sbMutedOverride: '#999999', isDark: false, defaultFolderColor: '#9CA3AF' },
-  rose: { label: 'ROSE', sbBg: '#1A0A10', sbMain: '#FFE4EE', mainBg: '#FFF1F5', mainCard: '#FFFFFF', mainText: '#3D0017', cardBorder: '#FBCFE8', sbAccent: '#F43F5E', dateAccent: '#FB7185', footerBg: 'rgba(255,241,245,0.8)', footerBorder: '#FBCFE8', scrollbar: 'rgba(61,0,23,0.20)', summaryBg: '#FFE4EE', summaryBorder: '#F43F5E', summaryText: '#881337', summaryLabel: '#BE123C', btnBg: '#FFFFFF', btnText: '#3D0017', btnBorder: '#FBCFE8', btnHover: '#FFE4EE', panelBg: '#FFF1F5', panelBorder: 'rgba(244,63,94,0.15)', panelText: 'rgba(61,0,23,0.85)', panelMuted: 'rgba(61,0,23,0.4)', panelTabActive: '#3D0017', panelTabBorder: 'rgba(61,0,23,0.08)', panelItemBg: 'rgba(61,0,23,0.04)', panelItemBorder: 'rgba(61,0,23,0.09)', panelSliderBg: 'rgba(61,0,23,0.10)', panelScrollbar: 'rgba(61,0,23,0.10)', sbItemOpacity: '0.9', sbCategoryOpacity: '0.85', sbMutedOverride: '#F4A7BC', isDark: false, defaultFolderColor: '#F43F5E' },
+  gray: {
+    label: 'GRAY',
+    sbBg: '#C7C7C7',
+    sbMain: '#1F1F1F',
+    mainBg: '#D6D6D6',
+    mainCard: '#FFFFFF',
+    mainText: '#1F1F1F',
+    cardBorder: '#9A9A9A',
+    sbAccent: '#444444',
+    dateAccent: '#525252',
+    footerBg: 'rgba(199,199,199,0.96)',
+    footerBorder: '#9A9A9A',
+    scrollbar: 'rgba(0,0,0,0.32)',
+    summaryBg: '#DFDFDF',
+    summaryBorder: '#707070',
+    summaryText: '#1F1F1F',
+    summaryLabel: '#262626',
+    btnBg: '#FFFFFF',
+    btnText: '#1F1F1F',
+    btnBorder: '#9A9A9A',
+    btnHover: '#E6E6E6',
+    panelBg: '#D9D9D9',
+    panelBorder: '#8C8C8C',
+    panelText: '#1F1F1F',
+    panelMuted: '#4A4A4A',
+    panelTabActive: '#1F1F1F',
+    panelTabBorder: '#A3A3A3',
+    panelItemBg: '#FFFFFF',
+    panelItemBorder: '#9A9A9A',
+    panelSliderBg: 'rgba(0,0,0,0.24)',
+    panelScrollbar: 'rgba(0,0,0,0.26)',
+    sbItemOpacity: '1',
+    sbMutedOverride: '#4A4A4A',
+    sbCategoryOpacity: '1',
+    isDark: false,
+    defaultFolderColor: '#4A4A4A'
+  },
   obsidian: { label: 'OBSIDIAN', sbBg: '#0A0A0A', sbMain: '#CCCCCC', mainBg: '#111111', mainCard: '#1A1A1A', mainText: '#CCCCCC', cardBorder: '#2A2A2A', sbAccent: '#888888', dateAccent: '#888888', footerBg: 'rgba(17,17,17,0.9)', footerBorder: '#2A2A2A', scrollbar: 'rgba(255,255,255,0.20)', summaryBg: '#1A1A2A', summaryBorder: '#555', summaryText: '#AAAACC', summaryLabel: '#888', btnBg: '#1A1A1A', btnText: '#CCCCCC', btnBorder: '#2A2A2A', btnHover: '#222222', panelBg: '#0A0A0A', panelBorder: 'rgba(255,255,255,0.08)', panelText: 'rgba(204,204,204,0.85)', panelMuted: 'rgba(204,204,204,0.35)', panelTabActive: '#CCC', panelTabBorder: 'rgba(255,255,255,0.08)', panelItemBg: 'rgba(255,255,255,0.04)', panelItemBorder: 'rgba(255,255,255,0.08)', panelSliderBg: 'rgba(255,255,255,0.10)', panelScrollbar: 'rgba(255,255,255,0.08)', sbItemOpacity: '0.9', sbCategoryOpacity: '0.85', sbMutedOverride: '#999999', isDark: true, defaultFolderColor: '#A3A3A3' },
   black: { 
     label: 'BLACK', 
@@ -122,30 +158,30 @@ export const THEMES: Record<string, any> = {
     mainBg: '#FFFFFF', 
     mainCard: '#FFFFFF', 
     mainText: '#111827', 
-    cardBorder: '#D1D5DB', 
+    cardBorder: '#8C8C8C', 
     sbAccent: '#64748B', 
     dateAccent: '#475569', 
     footerBg: 'rgba(255,255,255,0.95)', 
-    footerBorder: '#D1D5DB', 
+    footerBorder: '#8C8C8C', 
     scrollbar: 'rgba(0,0,0,0.35)', 
     summaryBg: '#F3F4F6', 
-    summaryBorder: '#CBD5E1', 
+    summaryBorder: '#8C8C8C', 
     summaryText: '#111827', 
     summaryLabel: '#1F2937', 
     btnBg: '#FFFFFF', 
     btnText: '#111827', 
-    btnBorder: '#CBD5E1', 
-    btnHover: '#F3F4F6', 
+    btnBorder: '#8C8C8C', 
+    btnHover: '#EFEFEF', 
     panelBg: '#FFFFFF', 
-    panelBorder: '#CBD5E1', 
+    panelBorder: '#8C8C8C', 
     panelText: '#111827', 
     panelMuted: '#4B5563', 
     panelTabActive: '#111827', 
-    panelTabBorder: '#CBD5E1', 
+    panelTabBorder: '#9E9E9E', 
     panelItemBg: '#F8FAFC', 
-    panelItemBorder: '#CBD5E1', 
-    panelSliderBg: 'rgba(0,0,0,0.20)', 
-    panelScrollbar: 'rgba(0,0,0,0.20)', 
+    panelItemBorder: '#9E9E9E', 
+    panelSliderBg: 'rgba(0,0,0,0.22)', 
+    panelScrollbar: 'rgba(0,0,0,0.24)', 
     sbItemOpacity: '1', 
     sbMutedOverride: '#4B5563', 
     sbCategoryOpacity: '1',
@@ -180,6 +216,7 @@ export function hexToRgba(hex: string, alpha: number) {
 export function getFolderColorForTheme(themeKey: string): string {
   if (themeKey === 'ocean' || themeKey === 'dark') themeKey = 'black';
   if (themeKey === 'sepia' || themeKey === 'paper') themeKey = 'peper';
+  if (themeKey === 'rose') themeKey = 'gray';
   const saved = localStorage.getItem(`lv_folderColor_${themeKey}`);
   // blackテーマの場合、以前の青色(#60A5FA / #3B82F6)が残っていれば新しい白抜きデフォルト(#E2E8F0)に移行
   if (themeKey === 'black' && (saved === '#60A5FA' || saved === '#3B82F6')) {
@@ -199,6 +236,7 @@ export function getFolderColorForTheme(themeKey: string): string {
 export function setFolderColorForTheme(themeKey: string, color: string) {
   if (themeKey === 'ocean' || themeKey === 'dark') themeKey = 'black';
   if (themeKey === 'sepia' || themeKey === 'paper') themeKey = 'peper';
+  if (themeKey === 'rose') themeKey = 'gray';
   localStorage.setItem(`lv_folderColor_${themeKey}`, color);
   localStorage.setItem('lv_folderColor', color);
 }
@@ -206,6 +244,7 @@ export function setFolderColorForTheme(themeKey: string, color: string) {
 export function getMainBgWhiteForTheme(themeKey: string): boolean {
   if (themeKey === 'ocean' || themeKey === 'dark') themeKey = 'black';
   if (themeKey === 'sepia' || themeKey === 'paper') themeKey = 'peper';
+  if (themeKey === 'rose') themeKey = 'gray';
   const saved = localStorage.getItem(`lv_mainBgWhite_${themeKey}`);
   if (saved !== null) return saved === '1';
   // Whiteテーマは元々メイン背景が白
@@ -216,6 +255,7 @@ export function getMainBgWhiteForTheme(themeKey: string): boolean {
 export function setMainBgWhiteForTheme(themeKey: string, val: boolean) {
   if (themeKey === 'ocean' || themeKey === 'dark') themeKey = 'black';
   if (themeKey === 'sepia' || themeKey === 'paper') themeKey = 'peper';
+  if (themeKey === 'rose') themeKey = 'gray';
   localStorage.setItem(`lv_mainBgWhite_${themeKey}`, val ? '1' : '0');
   localStorage.setItem('lv_mainBgWhite', val ? '1' : '0');
 }
@@ -223,6 +263,7 @@ export function setMainBgWhiteForTheme(themeKey: string, val: boolean) {
 export function getPaperSettingsForTheme(themeKey: string): { mode: boolean; color: 'beige' | 'white' } {
   if (themeKey === 'ocean' || themeKey === 'dark') themeKey = 'black';
   if (themeKey === 'sepia' || themeKey === 'paper') themeKey = 'peper';
+  if (themeKey === 'rose') themeKey = 'gray';
   const savedMode = localStorage.getItem(`lv_paperMode_${themeKey}`);
   const savedColor = localStorage.getItem(`lv_paperColor_${themeKey}`);
 
@@ -235,12 +276,14 @@ export function getPaperSettingsForTheme(themeKey: string): { mode: boolean; col
 
 export function setPaperModeForTheme(themeKey: string, mode: boolean) {
   if (themeKey === 'ocean' || themeKey === 'dark') themeKey = 'black';
+  if (themeKey === 'rose') themeKey = 'gray';
   localStorage.setItem(`lv_paperMode_${themeKey}`, mode ? '1' : '0');
   localStorage.setItem('lv_paperMode', mode ? '1' : '0');
 }
 
 export function setPaperColorForTheme(themeKey: string, color: 'beige' | 'white') {
   if (themeKey === 'ocean' || themeKey === 'dark') themeKey = 'black';
+  if (themeKey === 'rose') themeKey = 'gray';
   localStorage.setItem(`lv_paperColor_${themeKey}`, color);
   localStorage.setItem('lv_paperColor', color);
 }
@@ -255,6 +298,7 @@ export function setPaperSettingsForTheme(themeKey: string, mode: boolean, color?
 export function resetThemeToDefault(themeKey: string) {
   if (themeKey === 'ocean' || themeKey === 'dark') themeKey = 'black';
   if (themeKey === 'sepia' || themeKey === 'paper') themeKey = 'peper';
+  if (themeKey === 'rose') themeKey = 'gray';
   const t = THEMES[themeKey] || THEMES.mono;
   localStorage.removeItem(`lv_mainBgWhite_${themeKey}`);
   if (themeKey === 'white') {
@@ -291,6 +335,7 @@ export function setAllThemesMainBgWhite(isWhite: boolean) {
 export function applyThemeStyle(key: string, isWhiteOverride?: boolean) {
   if (key === 'ocean' || key === 'dark') key = 'black';
   if (key === 'sepia' || key === 'paper') key = 'peper';
+  if (key === 'rose') key = 'gray';
   const t = THEMES[key] || THEMES.mono;
   if (!t) return;
   const r = document.documentElement.style;
@@ -314,15 +359,25 @@ export function applyThemeStyle(key: string, isWhiteOverride?: boolean) {
     r.setProperty('--input-border', '#DDD5C7');
     r.setProperty('--input-placeholder', '#8C7D6B');
   } else if (key === 'white') {
-    r.setProperty('--sb-border', 'rgba(0,0,0,0.08)');
+    r.setProperty('--sb-border', '#8C8C8C');
     r.setProperty('--sb-muted', '#4B5563');
-    r.setProperty('--sb-item-hover', 'rgba(0,0,0,0.04)');
-    r.setProperty('--sb-item-active', 'rgba(0,0,0,0.08)');
-    r.setProperty('--sb-input-bg', 'rgba(0,0,0,0.03)');
-    r.setProperty('--sb-input-border', 'rgba(0,0,0,0.10)');
-    r.setProperty('--input-bg', '#ffffff');
-    r.setProperty('--input-border', '#E2E8F0');
-    r.setProperty('--input-placeholder', '#94A3B8');
+    r.setProperty('--sb-item-hover', 'rgba(0,0,0,0.05)');
+    r.setProperty('--sb-item-active', 'rgba(0,0,0,0.09)');
+    r.setProperty('--sb-input-bg', '#FFFFFF');
+    r.setProperty('--sb-input-border', '#8C8C8C');
+    r.setProperty('--input-bg', '#FFFFFF');
+    r.setProperty('--input-border', '#8C8C8C');
+    r.setProperty('--input-placeholder', '#6B7280');
+  } else if (key === 'gray') {
+    r.setProperty('--sb-border', '#9A9A9A');
+    r.setProperty('--sb-muted', '#4A4A4A');
+    r.setProperty('--sb-item-hover', '#E6E6E6');
+    r.setProperty('--sb-item-active', '#DFDFDF');
+    r.setProperty('--sb-input-bg', '#FFFFFF');
+    r.setProperty('--sb-input-border', '#9A9A9A');
+    r.setProperty('--input-bg', '#FFFFFF');
+    r.setProperty('--input-border', '#9A9A9A');
+    r.setProperty('--input-placeholder', '#666666');
   } else if (key === 'black') {
     r.setProperty('--sb-border', '#23272F');
     r.setProperty('--sb-muted', '#8C939E');
@@ -361,42 +416,45 @@ export function applyThemeStyle(key: string, isWhiteOverride?: boolean) {
   document.documentElement.setAttribute('data-main-white', isMainWhite ? 'true' : 'false');
 
   if (isMainWhite) {
+    const isCrispBorderTheme = key === 'white' || key === 'gray';
+    const mainBorder = key === 'white' ? '#8C8C8C' : key === 'gray' ? '#9A9A9A' : '#E2E8F0';
+    const ctrlBorder = key === 'white' ? '#8C8C8C' : key === 'gray' ? '#9A9A9A' : '#CBD5E1';
     r.setProperty('--main-bg', '#FFFFFF');
     r.setProperty('--main-text', '#0F172A');
-    r.setProperty('--main-muted', '#64748B');
+    r.setProperty('--main-muted', isCrispBorderTheme ? '#525252' : '#64748B');
     r.setProperty('--card-bg', '#FFFFFF');
-    r.setProperty('--card-border', '#E2E8F0');
+    r.setProperty('--card-border', mainBorder);
     r.setProperty('--footer-bg', 'rgba(255, 255, 255, 0.95)');
-    r.setProperty('--footer-border', '#E2E8F0');
+    r.setProperty('--footer-border', mainBorder);
     r.setProperty('--scrollbar-thumb', 'rgba(0, 0, 0, 0.22)');
     r.setProperty('--scrollbar-track', 'transparent');
     r.setProperty('--scrollbar-thumb-hover', 'rgba(0, 0, 0, 0.40)');
     r.setProperty('--heading-color', '#0F172A');
-    r.setProperty('--speaker-color', '#64748B');
+    r.setProperty('--speaker-color', isCrispBorderTheme ? '#525252' : '#64748B');
     r.setProperty('--date-accent', t.dateAccent);
-    r.setProperty('--summary-bg', '#F8FAFC');
-    r.setProperty('--summary-border', isDark ? (key === 'red' ? '#DC2626' : key === 'midnight' ? '#2563EB' : '#CBD5E1') : t.summaryBorder);
+    r.setProperty('--summary-bg', isCrispBorderTheme ? '#F3F3F3' : '#F8FAFC');
+    r.setProperty('--summary-border', isDark ? (key === 'red' ? '#DC2626' : key === 'midnight' ? '#2563EB' : '#CBD5E1') : (isCrispBorderTheme ? mainBorder : t.summaryBorder));
     r.setProperty('--summary-text', '#0F172A');
     r.setProperty('--summary-label', isDark ? (key === 'red' ? '#B91C1C' : key === 'midnight' ? '#1D4ED8' : '#334155') : t.summaryLabel);
     r.setProperty('--btn-bg', '#FFFFFF');
     r.setProperty('--btn-text', '#0F172A');
-    r.setProperty('--btn-border', '#CBD5E1');
-    r.setProperty('--btn-hover', '#F1F5F9');
+    r.setProperty('--btn-border', ctrlBorder);
+    r.setProperty('--btn-hover', isCrispBorderTheme ? '#EFEFEF' : '#F1F5F9');
     r.setProperty('--input-bg', '#FFFFFF');
-    r.setProperty('--input-border', '#CBD5E1');
-    r.setProperty('--input-placeholder', '#94A3B8');
+    r.setProperty('--input-border', ctrlBorder);
+    r.setProperty('--input-placeholder', isCrispBorderTheme ? '#6B7280' : '#94A3B8');
     r.setProperty('--line-hover-bg', 'rgba(0, 0, 0, 0.04)');
-    r.setProperty('--table-header-bg', '#F1F5F9');
+    r.setProperty('--table-header-bg', isCrispBorderTheme ? '#EFEFEF' : '#F1F5F9');
     r.setProperty('--table-row-alt', '#F8FAFC');
     r.setProperty('--quote-bg', '#F8FAFC');
     r.setProperty('--link-color', '#2563EB');
-    r.setProperty('--code-bg', '#F1F5F9');
-    r.setProperty('--code-border', '#E2E8F0');
+    r.setProperty('--code-bg', isCrispBorderTheme ? '#F3F3F3' : '#F1F5F9');
+    r.setProperty('--code-border', mainBorder);
     r.setProperty('--code-color', '#0F172A');
   } else {
     r.setProperty('--main-bg', t.mainBg);
     r.setProperty('--main-text', t.mainText);
-    r.setProperty('--main-muted', hexToRgba(t.mainText, 0.35));
+    r.setProperty('--main-muted', key === 'gray' ? '#525252' : hexToRgba(t.mainText, 0.35));
     r.setProperty('--card-bg', t.mainCard);
     r.setProperty('--card-border', t.cardBorder);
     r.setProperty('--footer-bg', t.footerBg);
@@ -405,7 +463,7 @@ export function applyThemeStyle(key: string, isWhiteOverride?: boolean) {
     r.setProperty('--scrollbar-track', isDark ? 'rgba(0,0,0,0.2)' : 'transparent');
     r.setProperty('--scrollbar-thumb-hover', isDark ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)');
     r.setProperty('--heading-color', t.mainText);
-    r.setProperty('--speaker-color', hexToRgba(t.mainText, 0.4));
+    r.setProperty('--speaker-color', key === 'gray' ? '#525252' : hexToRgba(t.mainText, 0.4));
     r.setProperty('--date-accent', t.dateAccent);
     r.setProperty('--summary-bg', t.summaryBg);
     r.setProperty('--summary-border', t.summaryBorder);
@@ -417,13 +475,13 @@ export function applyThemeStyle(key: string, isWhiteOverride?: boolean) {
     r.setProperty('--btn-hover', t.btnHover);
     r.setProperty('--input-bg', t.mainCard || (isDark ? 'rgba(0,0,0,0.2)' : '#ffffff'));
     r.setProperty('--input-border', t.cardBorder || hexToRgba(t.sbMain, 0.15));
-    r.setProperty('--input-placeholder', hexToRgba(t.sbMain, 0.45));
+    r.setProperty('--input-placeholder', key === 'gray' ? '#666666' : hexToRgba(t.sbMain, 0.45));
     r.setProperty('--line-hover-bg', isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)');
-    r.setProperty('--table-header-bg', isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9');
+    r.setProperty('--table-header-bg', isDark ? 'rgba(255, 255, 255, 0.08)' : (key === 'gray' ? '#E6E6E6' : '#F1F5F9'));
     r.setProperty('--table-row-alt', isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC');
-    r.setProperty('--quote-bg', isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC');
+    r.setProperty('--quote-bg', isDark ? 'rgba(255, 255, 255, 0.05)' : (key === 'gray' ? '#EFEFEF' : '#F8FAFC'));
     r.setProperty('--link-color', t.sbAccent || '#3B82F6');
-    r.setProperty('--code-bg', isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9');
+    r.setProperty('--code-bg', isDark ? 'rgba(255, 255, 255, 0.08)' : (key === 'gray' ? '#EFEFEF' : '#F1F5F9'));
     r.setProperty('--code-border', t.cardBorder || 'transparent');
     r.setProperty('--code-color', t.sbAccent || 'inherit');
   }

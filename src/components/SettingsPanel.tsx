@@ -1252,7 +1252,7 @@ export const SettingsPanel = () => {
                 style={{
                   width: '100%',
                   marginTop: '8px',
-                  background: vals.theme === 'midnight' || vals.theme === 'obsidian' || vals.theme === 'rose' || vals.theme === 'black' ? 'rgba(0,0,0,0.2)' : 'var(--panel-item-bg)',
+                  background: vals.theme === 'midnight' || vals.theme === 'obsidian' || vals.theme === 'black' ? 'rgba(0,0,0,0.2)' : 'var(--panel-item-bg)',
                   color: vals.theme === 'midnight' || vals.theme === 'obsidian' || vals.theme === 'black' ? '#FFF' : 'var(--panel-text)',
                   border: '1px solid var(--panel-item-border)',
                   borderRadius: '0px',

@@ -1762,10 +1762,10 @@ body.select-mode .file-item.selected .file-title { color: var(--sb-accent); }
 /* サイドバーチェックボックスのテーマ別視認性調整 */
 [data-theme-dark="false"] body.select-mode .file-item .file-checkbox:not(.checked),
 [data-theme-key="white"] body.select-mode .file-item .file-checkbox:not(.checked),
+[data-theme-key="gray"] body.select-mode .file-item .file-checkbox:not(.checked),
 [data-theme-key="light"] body.select-mode .file-item .file-checkbox:not(.checked),
 [data-theme-key="peper"] body.select-mode .file-item .file-checkbox:not(.checked),
-[data-theme-key="mono"] body.select-mode .file-item .file-checkbox:not(.checked),
-[data-theme-key="rose"] body.select-mode .file-item .file-checkbox:not(.checked) {
+[data-theme-key="mono"] body.select-mode .file-item .file-checkbox:not(.checked) {
   border-color: #73634F !important;
   background: #FFFFFF !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
@@ -1855,8 +1855,8 @@ body.select-mode .file-item.selected .file-title { color: var(--sb-accent); }
 }
 
 [data-theme-key="white"] .solid-series-icon {
-  background: rgba(0, 0, 0, 0.03);
-  border: 1px solid rgba(0, 0, 0, 0.22);
+  background: #FFFFFF;
+  border: 1px solid #8C8C8C;
   color: var(--sb-accent, #64748B);
 }
 
@@ -1883,15 +1883,15 @@ body.select-mode .file-item.selected .file-title { color: var(--sb-accent); }
 }
 
 [data-theme-key="white"] .side-change-btn {
-  background: rgba(0, 0, 0, 0.02);
-  border: 1px solid rgba(0, 0, 0, 0.20);
+  background: #FFFFFF;
+  border: 1px solid #8C8C8C;
   color: var(--sb-text, #111827);
 }
 
 [data-theme-key="white"] .side-change-btn:hover {
-  background: rgba(0, 0, 0, 0.08);
+  background: #EFEFEF;
   color: #000000;
-  border-color: rgba(0, 0, 0, 0.45);
+  border-color: #4A4A4A;
 }
 
 #bulk-move-btn { display: flex; align-items: center; gap: 6px; background: #3B82F6; border: none; border-radius: 0px; color: #fff; font-size: 11px; font-weight: bold; padding: 7px 14px; cursor: pointer; transition: background 0.12s; }
@@ -1924,18 +1924,18 @@ body.select-mode .file-item.selected .file-title { color: var(--sb-accent); }
 /* 白・ライト系テーマ対応 */
 [data-theme-dark="false"] #bulk-cancel-btn,
 [data-theme-key="white"] #bulk-cancel-btn,
+[data-theme-key="gray"] #bulk-cancel-btn,
 [data-theme-key="light"] #bulk-cancel-btn,
-[data-theme-key="mono"] #bulk-cancel-btn,
-[data-theme-key="rose"] #bulk-cancel-btn {
+[data-theme-key="mono"] #bulk-cancel-btn {
   background: #F1F5F9 !important;
   border: 1px solid #CBD5E1 !important;
   color: #334155 !important;
 }
 [data-theme-dark="false"] #bulk-cancel-btn:hover,
 [data-theme-key="white"] #bulk-cancel-btn:hover,
+[data-theme-key="gray"] #bulk-cancel-btn:hover,
 [data-theme-key="light"] #bulk-cancel-btn:hover,
-[data-theme-key="mono"] #bulk-cancel-btn:hover,
-[data-theme-key="rose"] #bulk-cancel-btn:hover {
+[data-theme-key="mono"] #bulk-cancel-btn:hover {
   background: #E2E8F0 !important;
   border-color: #94A3B8 !important;
   color: #0F172A !important;
@@ -2450,7 +2450,7 @@ body.select-mode .file-item.selected .file-title { color: var(--sb-accent); }
   overflow-x: auto;
   overflow-y: hidden;
   writing-mode: vertical-rl;
-  padding: 0 0 10px 0;
+  padding: 0 2px 10px 2px;
   box-sizing: border-box;
   /* Firefox thin scrollbar */
   scrollbar-width: thin;
@@ -2663,6 +2663,7 @@ body.select-mode .file-item.selected .file-title { color: var(--sb-accent); }
 .markdown-container.vertical-mode {
   writing-mode: vertical-rl;
   height: 100%;
+  width: auto;
   min-width: 100%;
 }
 
@@ -6433,13 +6434,15 @@ body.paper-mode:not(.paper-mode-white) .explorer-files-sticky-bar {
   color: #FFFFFF !important;
 }
 
-/* WHITE: 明るいテーマ用のスレート枠 */
+/* WHITE: 明るいテーマ用のクッキリしたスレート枠 */
 [data-theme-key="white"] .sidebar-tab-btn {
-  color: #64748B;
+  color: #4B5563;
+  border-color: #9E9E9E;
+  background: #FFFFFF;
 }
 [data-theme-key="white"] .sidebar-tab-btn:hover:not(.active) {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: #CBD5E1;
+  background: #EFEFEF;
+  border-color: #555555;
   color: #0F172A;
 }
 [data-theme-key="white"] .sidebar-tab-btn.active {
@@ -6452,16 +6455,30 @@ body.paper-mode:not(.paper-mode-white) .explorer-files-sticky-bar {
   color: #FFFFFF !important;
 }
 
-/* LIGHT: スレートネイビー */
-[data-theme-key="light"] .sidebar-tab-btn.active {
-  background: #1E3A8A !important;
-  border: 1px solid #FFFFFF !important;
+/* GRAY: Image Viewer準拠インダストリアルグレー */
+[data-theme-key="gray"] .sidebar-tab-btn {
+  color: #444444;
+  background: #D9D9D9;
+  border-color: #9A9A9A;
+}
+[data-theme-key="gray"] .sidebar-tab-btn:hover:not(.active) {
+  background: #EFEFEF;
+  border-color: #555555;
+  color: #1F1F1F;
+}
+[data-theme-key="gray"] .sidebar-tab-btn.active {
+  background: #262626 !important;
+  border: 1px solid #262626 !important;
+  color: #FFFFFF !important;
+}
+[data-theme-key="gray"] .sidebar-tab-btn.active .sidebar-tab-badge {
+  background: #4A4A4A !important;
   color: #FFFFFF !important;
 }
 
-/* ROSE: 深いダークローズ */
-[data-theme-key="rose"] .sidebar-tab-btn.active {
-  background: #3F071B !important;
+/* LIGHT: スレートネイビー */
+[data-theme-key="light"] .sidebar-tab-btn.active {
+  background: #1E3A8A !important;
   border: 1px solid #FFFFFF !important;
   color: #FFFFFF !important;
 }
@@ -6578,24 +6595,635 @@ body.paper-mode:not(.paper-mode-white) .explorer-files-sticky-bar {
 
 /* WHITEテーマ用のスコープ切り替えバー */
 [data-theme-key="white"] .sidebar-archive-scope-bar {
-  background: rgba(0, 0, 0, 0.03);
-  border: 1px solid #CBD5E1;
+  background: #F4F4F4;
+  border: 1px solid #8C8C8C;
 }
 [data-theme-key="white"] .sidebar-archive-scope-label {
-  color: #64748B;
+  color: #4B5563;
 }
 [data-theme-key="white"] .sidebar-archive-scope-btn {
-  color: #64748B;
+  color: #4B5563;
 }
 [data-theme-key="white"] .sidebar-archive-scope-btn:hover:not(.active) {
-  background: rgba(0, 0, 0, 0.06);
+  background: #E5E5E5;
   color: #0F172A;
 }
 [data-theme-key="white"] .sidebar-archive-scope-btn.active {
   background: #FFFFFF !important;
-  border: 1px solid #64748B !important;
+  border: 1px solid #555555 !important;
   color: #0F172A !important;
   font-weight: 700 !important;
+}
+
+/* ==========================================================================
+   WHITEテーマ: 境界線・枠線コントラスト強化（SOLID DESKTOP IMAGE VIEWER WHITE準拠）
+   ========================================================================== */
+[data-theme-key="white"] #sidebar {
+  border-right: 1px solid #8C8C8C !important;
+}
+html[data-sidebar-pos="right"][data-theme-key="white"] #sidebar {
+  border-right: none !important;
+  border-left: 1px solid #8C8C8C !important;
+}
+[data-theme-key="white"] #app-brand {
+  border-bottom: 1px solid #8C8C8C !important;
+}
+[data-theme-key="white"] #open-btn,
+[data-theme-key="white"] #search-box,
+[data-theme-key="white"] .nav-history-group,
+[data-theme-key="white"] .sort-btn,
+[data-theme-key="white"] .sidebar-tool-btn,
+[data-theme-key="white"] #select-mode-btn,
+[data-theme-key="white"] #highlight-toggle-btn,
+[data-theme-key="white"] #settings-btn,
+[data-theme-key="white"] .sidebar-image-toggle-btn,
+[data-theme-key="white"] .breadcrumb-item,
+[data-theme-key="white"] .theme-quick-toggle-container {
+  border-color: #8C8C8C !important;
+}
+[data-theme-key="white"] .theme-quick-dropdown-arrow {
+  border-left-color: #8C8C8C !important;
+}
+[data-theme-key="white"] .theme-quick-palette-popup {
+  border-color: #8C8C8C !important;
+}
+[data-theme-key="white"] .category-header {
+  border-color: #B0B0B0;
+}
+[data-theme-key="white"] .category-header:hover,
+[data-theme-key="white"] .category-header.open {
+  border-color: #8C8C8C;
+}
+[data-theme-key="white"] .category-files {
+  border-left-color: #8C8C8C;
+}
+[data-theme-key="white"] .file-item.active {
+  border-color: #8C8C8C;
+}
+[data-theme-key="white"] #bulk-cancel-btn {
+  background: #FFFFFF !important;
+  border: 1px solid #8C8C8C !important;
+  color: #1F2937 !important;
+}
+[data-theme-key="white"] #bulk-cancel-btn:hover {
+  background: #EFEFEF !important;
+  border-color: #4A4A4A !important;
+  color: #000000 !important;
+}
+[data-theme-key="white"] body.select-mode .file-item .file-checkbox:not(.checked) {
+  border-color: #666666 !important;
+}
+[data-theme-key="white"] #settings-panel {
+  border-color: #8C8C8C !important;
+}
+[data-theme-key="white"] #settings-panel .panel-tabs,
+[data-theme-key="white"] #settings-panel .panel-close-btn {
+  border-color: #9E9E9E !important;
+}
+[data-theme-key="white"] #settings-panel .font-btn,
+[data-theme-key="white"] #settings-panel .weight-btn {
+  border-color: #9E9E9E !important;
+}
+[data-theme-key="white"] #settings-panel .theme-btn:not(.active) {
+  border: 1px solid #9E9E9E;
+}
+[data-theme-key="white"] #settings-panel .theme-btn.active {
+  border: 2px solid #111827;
+}
+
+/* WHITEテーマ: メインエリア・エクスプローラー・リーダーの線を濃いめ(#8C8C8C / #9E9E9E)に統一 */
+[data-theme-key="white"][data-main-white="true"] #toolbar,
+[data-theme-key="white"][data-main-white="true"] .explorer-header,
+[data-theme-key="white"][data-main-white="true"] .explorer-section-title,
+[data-theme-key="white"][data-main-white="true"] .category-group-header,
+[data-theme-key="white"][data-main-white="true"] #footer {
+  border-color: #8C8C8C !important;
+}
+[data-theme-key="white"][data-main-white="true"] .msg-body,
+[data-theme-key="white"][data-main-white="true"] .horizontal-card,
+[data-theme-key="white"][data-main-white="true"] #plain-text,
+[data-theme-key="white"][data-main-white="true"] #summary-box,
+[data-theme-key="white"][data-main-white="true"] #toolbar .tool-btn:not(.primary),
+[data-theme-key="white"][data-main-white="true"] .toolbar-stepper,
+[data-theme-key="white"][data-main-white="true"] .paper-mode-control,
+[data-theme-key="white"][data-main-white="true"] .mark-palette,
+[data-theme-key="white"][data-main-white="true"] .explorer-btn:not(.primary),
+[data-theme-key="white"][data-main-white="true"] .explorer-search-box,
+[data-theme-key="white"][data-main-white="true"] .explorer-sort-btn:not(.active),
+[data-theme-key="white"][data-main-white="true"] .explorer-layout-group,
+[data-theme-key="white"][data-main-white="true"] .explorer-layout-btn:not(.active),
+[data-theme-key="white"][data-main-white="true"] .explorer-scope-pill:not(.active),
+[data-theme-key="white"][data-main-white="true"] .explorer-subdirs-pinned-bar .explorer-subdirs-header,
+[data-theme-key="white"][data-main-white="true"] .explorer-subdirs-header,
+[data-theme-key="white"][data-main-white="true"] .explorer-subdirs-toggle-badge,
+[data-theme-key="white"][data-main-white="true"] .explorer-subdirs-bulk-bar,
+[data-theme-key="white"][data-main-white="true"] .explorer-subdirs-bulk-bar .explorer-bulk-tool-btn:not(.active):not(.has-selection):not(.delete),
+[data-theme-key="white"][data-main-white="true"] .explorer-subdirs-bulk-bar .explorer-bulk-count-badge,
+[data-theme-key="white"][data-main-white="true"] .explorer-files-sticky-bar,
+[data-theme-key="white"][data-main-white="true"] .explorer-files-sticky-bar .explorer-bulk-tool-btn:not(.delete),
+[data-theme-key="white"][data-main-white="true"] .explorer-files-sticky-bar .explorer-reorder-btn,
+[data-theme-key="white"][data-main-white="true"] .explorer-files-sticky-bar .explorer-layout-btn:not(.active),
+[data-theme-key="white"][data-main-white="true"] .explorer-files-sticky-bar .explorer-bulk-count-badge,
+[data-theme-key="white"][data-main-white="true"] .explorer-files-sticky-bar .explorer-reorder-group,
+[data-theme-key="white"][data-main-white="true"] .explorer-files-sticky-bar .explorer-layout-group,
+[data-theme-key="white"][data-main-white="true"] .folder-card,
+[data-theme-key="white"][data-main-white="true"] .article-card,
+[data-theme-key="white"][data-main-white="true"] .article-list-row,
+[data-theme-key="white"][data-main-white="true"] .explorer-empty-box,
+[data-theme-key="white"][data-main-white="true"] .category-group-section,
+[data-theme-key="white"][data-main-white="true"] .explorer-category-group-header,
+[data-theme-key="white"][data-main-white="true"] .split-editor-pane,
+[data-theme-key="white"][data-main-white="true"] #edit-area,
+[data-theme-key="white"][data-main-white="true"] .split-preview-body.mode-horizontal,
+[data-theme-key="white"][data-main-white="true"] .split-pane-header,
+[data-theme-key="white"][data-main-white="true"] .split-arrow-btn,
+[data-theme-key="white"][data-main-white="true"] .split-preview-scrubber-container,
+[data-theme-key="white"][data-main-white="true"] .tool-btn-mini:not(.primary),
+[data-theme-key="white"][data-main-white="true"] table th,
+[data-theme-key="white"][data-main-white="true"] table td,
+[data-theme-key="white"][data-main-white="true"] .markdown-table th,
+[data-theme-key="white"][data-main-white="true"] .markdown-table td,
+[data-theme-key="white"][data-main-white="true"] .md-inline-code,
+[data-theme-key="white"][data-main-white="true"] #plain-text code,
+[data-theme-key="white"][data-main-white="true"] #content-area code {
+  border-color: #8C8C8C !important;
+}
+[data-theme-key="white"][data-main-white="true"] .folder-card-count,
+[data-theme-key="white"][data-main-white="true"] .folder-card-icon-wrap,
+[data-theme-key="white"][data-main-white="true"] .folder-card-substats,
+[data-theme-key="white"][data-main-white="true"] .folder-card-prefix-btn,
+[data-theme-key="white"][data-main-white="true"] .folder-card-rename-btn,
+[data-theme-key="white"][data-main-white="true"] .article-card-footer,
+[data-theme-key="white"][data-main-white="true"] .article-list-icon-box,
+[data-theme-key="white"][data-main-white="true"] .explorer-category-group-header .group-open-btn,
+[data-theme-key="white"][data-main-white="true"] .category-group-open-btn {
+  border-color: #9E9E9E !important;
+}
+[data-theme-key="white"][data-main-white="true"] #toolbar .tool-btn:not(.primary):hover,
+[data-theme-key="white"][data-main-white="true"] .explorer-btn:not(.primary):hover,
+[data-theme-key="white"][data-main-white="true"] .folder-card:hover,
+[data-theme-key="white"][data-main-white="true"] .article-card:hover,
+[data-theme-key="white"][data-main-white="true"] .article-list-row:hover {
+  border-color: #4A4A4A !important;
+}
+[data-theme-key="white"][data-main-white="true"] .explorer-subdirs-resize-grip {
+  background: #707070 !important;
+}
+[data-theme-key="white"][data-main-white="true"] .article-card-checkbox:not(.checked),
+[data-theme-key="white"][data-main-white="true"] .article-list-checkbox:not(.checked) {
+  border-color: #666666 !important;
+}
+
+/* ==========================================================================
+   GRAYテーマ: インダストリアルグレー（SOLID DESKTOP IMAGE VIEWER GRAY準拠）
+   ========================================================================== */
+[data-theme-key="gray"] {
+  --sb-bg: #C7C7C7;
+  --sb-border: #9A9A9A;
+  --sb-text: #1F1F1F;
+  --sb-muted: #4A4A4A;
+  --sb-accent: #444444;
+  --main-bg: #D6D6D6;
+  --main-text: #1F1F1F;
+  --card-bg: #FFFFFF;
+  --card-border: #9A9A9A;
+  --footer-bg: rgba(199, 199, 199, 0.96);
+  --footer-border: #9A9A9A;
+  --btn-bg: #FFFFFF;
+  --btn-text: #1F1F1F;
+  --btn-border: #9A9A9A;
+  --btn-hover: #E6E6E6;
+  --btn-primary: #262626;
+  --btn-primary-hover: #111111;
+}
+
+[data-theme-key="gray"] #sidebar {
+  background: #C7C7C7;
+  border-right: 1px solid #9A9A9A !important;
+}
+html[data-sidebar-pos="right"][data-theme-key="gray"] #sidebar {
+  border-right: none !important;
+  border-left: 1px solid #9A9A9A !important;
+}
+[data-theme-key="gray"] #sidebar-header,
+[data-theme-key="gray"] #app-brand {
+  background: #C7C7C7;
+  border-bottom: 1px solid #9A9A9A;
+}
+[data-theme-key="gray"] .sidebar-label {
+  color: #262626 !important;
+  opacity: 1 !important;
+  font-weight: 900 !important;
+}
+[data-theme-key="gray"] #open-btn {
+  background: #FFFFFF !important;
+  border: 1px solid #8C8C8C !important;
+  color: #1F1F1F !important;
+  font-weight: 800 !important;
+  box-shadow: none !important;
+}
+[data-theme-key="gray"] #open-btn svg {
+  color: #444444 !important;
+  opacity: 1 !important;
+}
+[data-theme-key="gray"] #open-btn:hover {
+  background: #DFDFDF !important;
+  border-color: #525252 !important;
+  color: #111111 !important;
+}
+[data-theme-key="gray"] #folder-name {
+  color: #262626 !important;
+  opacity: 1 !important;
+  font-weight: 800 !important;
+}
+[data-theme-key="gray"] #reopen-btn {
+  background: #FFFFFF;
+  border: 1px solid #525252;
+  color: #1F1F1F;
+}
+[data-theme-key="gray"] #reopen-btn:hover {
+  background: #DFDFDF;
+}
+[data-theme-key="gray"] .nav-history-group {
+  background: #FFFFFF !important;
+  border-color: #8C8C8C !important;
+}
+[data-theme-key="gray"] .nav-history-btn {
+  background: #FFFFFF !important;
+  color: #1F1F1F !important;
+  border-color: #9A9A9A !important;
+}
+[data-theme-key="gray"] .nav-history-btn:hover:not(:disabled) {
+  background: #E6E6E6 !important;
+  color: #111111 !important;
+}
+[data-theme-key="gray"] .sort-btn,
+[data-theme-key="gray"] .sidebar-tool-btn,
+[data-theme-key="gray"] #file-list-header button:not(.nav-history-btn):not(.sort-btn) {
+  background: #FFFFFF !important;
+  border: 1px solid #8C8C8C !important;
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"] .sort-btn:hover,
+[data-theme-key="gray"] .sidebar-tool-btn:hover,
+[data-theme-key="gray"] #file-list-header button:not(.nav-history-btn):not(.sort-btn):hover {
+  background: #DFDFDF !important;
+  border-color: #525252 !important;
+  color: #111111 !important;
+}
+[data-theme-key="gray"] .sort-btn.active,
+[data-theme-key="gray"] #select-mode-btn.active,
+[data-theme-key="gray"] .sidebar-tool-btn.active {
+  background: #262626 !important;
+  border: 1px solid #262626 !important;
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+}
+[data-theme-key="gray"] #settings-btn,
+[data-theme-key="gray"] .sidebar-image-toggle-btn {
+  background: #FFFFFF !important;
+  border: 1px solid #8C8C8C !important;
+  color: #1F1F1F !important;
+  font-weight: 800 !important;
+}
+[data-theme-key="gray"] #settings-btn svg,
+[data-theme-key="gray"] .sidebar-image-toggle-btn svg {
+  color: #444444 !important;
+  opacity: 0.95 !important;
+}
+[data-theme-key="gray"] #settings-btn:hover,
+[data-theme-key="gray"] .sidebar-image-toggle-btn:hover {
+  background: #DFDFDF !important;
+  border-color: #525252 !important;
+  color: #111111 !important;
+}
+[data-theme-key="gray"] .category-group {
+  margin-bottom: 3px;
+}
+[data-theme-key="gray"] .category-header {
+  background: #FFFFFF;
+  border: 1px solid #9A9A9A;
+  color: #1F1F1F;
+  margin-bottom: 2px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+[data-theme-key="gray"] .category-header:hover {
+  background: #EFEFEF;
+  border-color: #666666;
+  color: #111111;
+}
+[data-theme-key="gray"] .category-header.open {
+  background: #EFEFEF;
+  border-color: #707070;
+  color: #111111;
+}
+[data-theme-key="gray"] .category-header.root-all-data-header {
+  background: #FFFFFF !important;
+  border: 1px solid #707070 !important;
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"] .category-header.root-all-data-header.open {
+  border-left: 3px solid #262626 !important;
+  color: #111111 !important;
+}
+[data-theme-key="gray"] .category-files {
+  border-left: 2px solid #707070;
+  padding-left: 6px;
+  margin-top: 2px;
+  margin-bottom: 6px;
+  background: rgba(255, 255, 255, 0.55);
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-right: 2px;
+}
+[data-theme-key="gray"] .file-item {
+  background: #FFFFFF;
+  border: 1px solid #B5B5B5;
+  color: #1F1F1F;
+  opacity: 1;
+  margin-bottom: 3px;
+  padding: 8px 10px;
+}
+[data-theme-key="gray"] .file-item:hover {
+  background: #EFEFEF;
+  border-color: #707070;
+}
+[data-theme-key="gray"] .file-item.active {
+  background: #DFDFDF !important;
+  border: 1px solid #555555 !important;
+  border-left: 4px solid #262626 !important;
+}
+[data-theme-key="gray"] .file-item.active .file-title {
+  color: #111111 !important;
+  font-weight: 800;
+}
+[data-theme-key="gray"] .file-item .file-title {
+  color: #1F1F1F;
+}
+[data-theme-key="gray"] .file-item .file-date {
+  color: #525252;
+  font-weight: 600;
+}
+[data-theme-key="gray"] .file-item .file-fname {
+  color: #666666;
+}
+[data-theme-key="gray"] .today-badge {
+  background: #DFDFDF;
+  border: 1px solid #707070;
+  color: #1F1F1F;
+  font-weight: bold;
+}
+[data-theme-key="gray"] .file-card.active,
+[data-theme-key="gray"] .file-card.selected {
+  outline: 2px solid #262626 !important;
+  outline-offset: -1px;
+}
+[data-theme-key="gray"] #bulk-cancel-btn {
+  background: #FFFFFF !important;
+  border: 1px solid #8C8C8C !important;
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"] #bulk-cancel-btn:hover {
+  background: #DFDFDF !important;
+  border-color: #525252 !important;
+  color: #111111 !important;
+}
+[data-theme-key="gray"] body.select-mode .file-item .file-checkbox:not(.checked) {
+  border-color: #666666 !important;
+  background: #FFFFFF !important;
+}
+[data-theme-key="gray"] .solid-series-icon,
+[data-theme-key="gray"] .side-change-btn {
+  background: #FFFFFF;
+  border: 1px solid #8C8C8C;
+  color: #262626;
+}
+[data-theme-key="gray"] .side-change-btn:hover {
+  background: #DFDFDF;
+  border-color: #444444;
+  color: #111111;
+}
+[data-theme-key="gray"] .theme-quick-toggle-container {
+  background: #FFFFFF !important;
+  border-color: #8C8C8C !important;
+}
+[data-theme-key="gray"] .theme-quick-toggle-btn {
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"] .theme-quick-dropdown-arrow {
+  color: #444444 !important;
+  border-left-color: #9A9A9A !important;
+}
+[data-theme-key="gray"] .theme-quick-palette-popup {
+  background: #D9D9D9 !important;
+  border: 1px solid #8C8C8C !important;
+}
+[data-theme-key="gray"] .sidebar-archive-scope-bar {
+  background: #D9D9D9;
+  border: 1px solid #9A9A9A;
+}
+[data-theme-key="gray"] .sidebar-archive-scope-label {
+  color: #444444;
+}
+[data-theme-key="gray"] .sidebar-archive-scope-btn {
+  color: #444444;
+}
+[data-theme-key="gray"] .sidebar-archive-scope-btn:hover:not(.active) {
+  background: #EFEFEF;
+  color: #1F1F1F;
+}
+[data-theme-key="gray"] .sidebar-archive-scope-btn.active {
+  background: #262626 !important;
+  border: 1px solid #262626 !important;
+  color: #FFFFFF !important;
+  font-weight: 700 !important;
+}
+
+/* GRAYテーマ: メインエリア・エクスプローラー（標準グレー背景時） */
+[data-theme-key="gray"]:not([data-main-white="true"]) .folder-explorer {
+  background: #D6D6D6;
+  color: #1F1F1F;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-header {
+  background: #D6D6D6;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-subdirs-pinned-bar .explorer-subdirs-header,
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-subdirs-section.is-collapsed .explorer-subdirs-header,
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-subdirs-header {
+  background: #D9D9D9 !important;
+  border: 1px solid #9A9A9A !important;
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-subdirs-toggle-badge {
+  background: #FFFFFF !important;
+  border: 1px solid #8C8C8C !important;
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-subdirs-header:hover .explorer-subdirs-toggle-badge {
+  background: #EFEFEF !important;
+  border-color: #444444 !important;
+  color: #111111 !important;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-files-sticky-bar,
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-subdirs-bulk-bar {
+  background: #D9D9D9 !important;
+  border: 1px solid #9A9A9A !important;
+  color: #1F1F1F !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08) !important;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-subdirs-resize-grip {
+  background: #8C8C8C !important;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .folder-card,
+[data-theme-key="gray"]:not([data-main-white="true"]) .article-card,
+[data-theme-key="gray"]:not([data-main-white="true"]) .article-list-row,
+[data-theme-key="gray"]:not([data-main-white="true"]) .category-group-section {
+  background: #FFFFFF;
+  border: 1px solid #9A9A9A;
+  color: #1F1F1F;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .folder-card:hover,
+[data-theme-key="gray"]:not([data-main-white="true"]) .article-card:hover,
+[data-theme-key="gray"]:not([data-main-white="true"]) .article-list-row:hover {
+  border-color: #525252;
+  background: #FAFAFA;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .folder-card-header {
+  background: #EFEFEF !important;
+  border-bottom: 1px solid #B5B5B5 !important;
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-search-input {
+  background: #FFFFFF;
+  border-color: #8C8C8C;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-btn:not(.primary),
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-sort-btn:not(.active),
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-scope-pill:not(.active),
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-layout-group,
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-bulk-tool-btn:not(.delete),
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-reorder-group {
+  background: #FFFFFF;
+  border-color: #8C8C8C;
+  color: #1F1F1F;
+}
+[data-theme-key="gray"] #toolbar .tool-btn.primary,
+[data-theme-key="gray"][data-main-white="true"] #toolbar .tool-btn.primary,
+[data-theme-key="gray"] #toolbar .tool-btn.active-split-btn,
+[data-theme-key="gray"][data-main-white="true"] #toolbar .tool-btn.active-split-btn,
+[data-theme-key="gray"] .explorer-btn.primary,
+[data-theme-key="gray"][data-main-white="true"] .explorer-btn.primary,
+[data-theme-key="gray"] .explorer-layout-btn.active,
+[data-theme-key="gray"][data-main-white="true"] .explorer-layout-btn.active,
+[data-theme-key="gray"] .explorer-scope-pill.active,
+[data-theme-key="gray"][data-main-white="true"] .explorer-scope-pill.active,
+[data-theme-key="gray"] .explorer-sort-btn.active,
+[data-theme-key="gray"][data-main-white="true"] .explorer-sort-btn.active {
+  background: #262626 !important;
+  border-color: #262626 !important;
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+}
+[data-theme-key="gray"] #toolbar .tool-btn.primary:hover,
+[data-theme-key="gray"] .explorer-btn.primary:hover {
+  background: #111111 !important;
+  border-color: #111111 !important;
+}
+[data-theme-key="gray"] .split-pane-header,
+[data-theme-key="gray"] .split-preview-scrubber-container {
+  background: #D9D9D9 !important;
+  border-color: #9A9A9A !important;
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"] .split-pane-title,
+[data-theme-key="gray"] .split-scrubber-label {
+  color: #1F1F1F !important;
+}
+[data-theme-key="gray"] .split-pane-meta:not(.status-badge) {
+  color: #4A4A4A !important;
+}
+[data-theme-key="gray"] .split-preview-scrubber-thumb {
+  background: #262626 !important;
+  border-color: #262626 !important;
+}
+[data-theme-key="gray"] .tool-btn-mini {
+  background: #FFFFFF !important;
+  color: #1F1F1F !important;
+  border: 1px solid #8C8C8C !important;
+}
+[data-theme-key="gray"] .tool-btn-mini.primary {
+  background: #262626 !important;
+  color: #FFFFFF !important;
+  border-color: #262626 !important;
+}
+[data-theme-key="gray"] #footer {
+  opacity: 0.72;
+}
+
+/* GRAYテーマ: 白背景モード([data-main-white="true"])時も枠線をクッキリ維持 */
+[data-theme-key="gray"][data-main-white="true"] .folder-card,
+[data-theme-key="gray"][data-main-white="true"] .article-card,
+[data-theme-key="gray"][data-main-white="true"] .article-list-row,
+[data-theme-key="gray"][data-main-white="true"] .msg-body,
+[data-theme-key="gray"][data-main-white="true"] #plain-text,
+[data-theme-key="gray"][data-main-white="true"] .explorer-subdirs-header,
+[data-theme-key="gray"][data-main-white="true"] .explorer-files-sticky-bar,
+[data-theme-key="gray"][data-main-white="true"] .explorer-search-input,
+[data-theme-key="gray"][data-main-white="true"] .explorer-btn:not(.primary),
+[data-theme-key="gray"][data-main-white="true"] #toolbar .tool-btn:not(.primary) {
+  border-color: #9A9A9A !important;
+}
+
+/* GRAYテーマ: 設定パネル内の視認性強化 */
+[data-theme-key="gray"] #settings-panel {
+  background: #D9D9D9 !important;
+  border: 1px solid #8C8C8C !important;
+}
+[data-theme-key="gray"] #settings-panel .setting-label {
+  color: #262626 !important;
+  font-weight: 800 !important;
+}
+[data-theme-key="gray"] #settings-panel .setting-label span {
+  color: #111111 !important;
+  font-weight: 800 !important;
+}
+[data-theme-key="gray"] #settings-panel .font-btn,
+[data-theme-key="gray"] #settings-panel .weight-btn {
+  background: #FFFFFF !important;
+  border: 1px solid #9A9A9A !important;
+  color: #1F1F1F !important;
+  font-weight: 700 !important;
+}
+[data-theme-key="gray"] #settings-panel .font-btn .font-sub-label,
+[data-theme-key="gray"] #settings-panel .font-btn span {
+  color: #525252 !important;
+  opacity: 0.95 !important;
+  font-weight: 600 !important;
+}
+[data-theme-key="gray"] #settings-panel .font-btn:hover:not(.active),
+[data-theme-key="gray"] #settings-panel .weight-btn:hover:not(.active) {
+  background: #EFEFEF !important;
+  border-color: #525252 !important;
+  color: #111111 !important;
+}
+[data-theme-key="gray"] #settings-panel .font-btn.active,
+[data-theme-key="gray"] #settings-panel .weight-btn.active {
+  background: #262626 !important;
+  border-color: #262626 !important;
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+}
+[data-theme-key="gray"] #settings-panel .font-btn.active .font-sub-label,
+[data-theme-key="gray"] #settings-panel .font-btn.active span {
+  color: #DFDFDF !important;
+  opacity: 0.95 !important;
+}
+[data-theme-key="gray"] #settings-panel .theme-btn:not(.active) {
+  border: 1px solid #8C8C8C;
+}
+[data-theme-key="gray"] #settings-panel .theme-btn.active {
+  border: 2px solid #1F1F1F;
 }
 
 /* 長文ドキュメントの画面外レイアウト・描画スキップ最適化（横書き時） */
