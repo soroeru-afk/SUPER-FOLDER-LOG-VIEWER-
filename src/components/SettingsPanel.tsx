@@ -4,11 +4,19 @@ import { THEMES, FONT_MAP, applyThemeStyle, getFolderColorForTheme, setFolderCol
 import { applySettingsToDOM } from '../settingsSync';
 import { loadFolderVisualSettings, saveFolderVisualSettings, FolderVisualSettings, FolderCoverStyle, FolderCoverLayout, FolderCoverPosition, parsePositionPercent, getCategoryTheme } from '../folderVisuals';
 import { FILE_MARK_DEFS, DEFAULT_MARK_COLORS, FileMarkIcon } from '../fileMarks';
+import {
+  TtsVoiceOption,
+  checkLocalEdgeTtsHealth,
+  playLocalEdgeTtsQueue,
+  stopLocalEdgeTts,
+  formatEdgeTtsRate,
+  formatEdgeTtsPitch
+} from '../localEdgeTts';
 
 export const SettingsPanel = () => {
   const { 
     settingsOpen, toggleSettings, t, lang, speakerModeEnabled, setSpeakerMode, 
-    ttsSettings, updateTtsSettings, voiceRates, voices, paperMode, setPaperMode, 
+    ttsSettings, updateTtsSettings, voiceRates, voicePitches, voiceVolumes, voices, paperMode, setPaperMode, 
     paperColor, setPaperColor, loadPaperForTheme, sidebarPosition, setSidebarPosition,
     showThumbnails, setShowThumbnails,
     dirHandle, fileShortcuts, exportShortcutsJson, importShortcuts, syncShortcutsToFolder, showToast,
@@ -18,6 +26,31 @@ export const SettingsPanel = () => {
   const panelRef = useRef<HTMLDivElement>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importJsonText, setImportJsonText] = useState('');
+  const [localTtsHealth, setLocalTtsHealth] = useState<{ checking: boolean; ok?: boolean; message?: string }>({ checking: false });
+
+  const runLocalTtsHealthCheck = async () => {
+    setLocalTtsHealth({ checking: true });
+    const res = await checkLocalEdgeTtsHealth();
+    if (res.ok) {
+      setLocalTtsHealth({
+        checking: false,
+        ok: true,
+        message: `接続OK (port ${res.port ?? 5055})`
+      });
+    } else {
+      setLocalTtsHealth({
+        checking: false,
+        ok: false,
+        message: res.error || '未接続'
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (settingsOpen && tab === 'audio') {
+      runLocalTtsHealthCheck();
+    }
+  }, [settingsOpen, tab]);
 
   const [visualSettings, setVisualSettings] = useState<FolderVisualSettings>(loadFolderVisualSettings);
 
@@ -1172,25 +1205,71 @@ export const SettingsPanel = () => {
           </div>
         )}
 
-        {tab === 'audio' && (
+        {tab === 'audio' && (() => {
+          const formatRate = (r: number) => (Math.round(r * 100) % 10 === 0 ? r.toFixed(1) : r.toFixed(2));
+          const getVoiceMeta = (v?: TtsVoiceOption | null) => {
+            if (v?.isLocalEdge) {
+              if (v.localEdgeVoice === 'ja-JP-KeitaNeural') {
+                return {
+                  key: 'local_keita' as const,
+                  name: 'ローカル啓太',
+                  label: '★ [ローカル] Microsoft Keita (啓太 / Chrome対応)',
+                  buttonLabel: '★ [ローカル] 啓太',
+                  subNote: 'Chrome対応'
+                };
+              }
+              return {
+                key: 'local_nanami' as const,
+                name: 'ローカル七海',
+                label: '★ [ローカル] Microsoft Nanami (七海 / Chrome対応)',
+                buttonLabel: '★ [ローカル] 七海',
+                subNote: 'Chrome対応'
+              };
+            }
+            const lower = ((v?.name || '') + ' ' + (v?.voiceURI || '')).toLowerCase();
+            const raw = (v?.name || '') + ' ' + (v?.voiceURI || '');
+            if (lower.includes('nanami') || raw.includes('七海') || raw.includes('ななみ')) {
+              return { key: 'nanami' as const, name: '七海', label: '七海 (Nanami)', buttonLabel: '👩 七海', subNote: '' };
+            }
+            if (lower.includes('keita') || raw.includes('啓太') || raw.includes('けいた')) {
+              return { key: 'keita' as const, name: '啓太', label: '啓太 (Keita)', buttonLabel: '👨 啓太', subNote: '' };
+            }
+            if (lower.includes('haruka') || raw.includes('遥') || raw.includes('はるか')) {
+              return { key: 'haruka' as const, name: '遥', label: '遥 (Haruka)', buttonLabel: '👩 遥', subNote: '' };
+            }
+            return { key: 'ichiro' as const, name: '一郎', label: '一郎 (Ichiro)', buttonLabel: '👨 一郎', subNote: '' };
+          };
+          const currentVoice = voices.find(v => v.voiceURI === ttsSettings.voiceURI);
+          const currentMeta = getVoiceMeta(currentVoice);
+
+          return (
           <div className="tab-section active">
             <div className="setting-row" style={{ display: 'flex', gap: '10px' }}>
               <button
                 className="tool-btn"
                 style={{ flex: 1, justifyContent: 'center', background: 'rgba(59,130,246,0.1)', color: '#60A5FA', border: '1px solid rgba(59,130,246,0.3)' }}
                 onClick={() => {
-                  window.speechSynthesis.cancel();
-                  const currentVoice = voices.find(v => v.voiceURI === ttsSettings.voiceURI);
-                  const isHaruka = currentVoice
-                    ? (currentVoice.name.toLowerCase().includes('haruka') || currentVoice.name.includes('遥') || currentVoice.name.includes('はるか'))
-                    : false;
-                  const testText = isHaruka ? "遥の音声テストです。設定速度で読み上げています。" : "一郎の音声テストです。設定速度で読み上げています。";
-                  const u = new SpeechSynthesisUtterance(testText);
-                  if (currentVoice) u.voice = currentVoice;
-                  u.rate = ttsSettings.rate;
-                  u.volume = ttsSettings.volume;
-                  u.pitch = ttsSettings.pitch;
-                  window.speechSynthesis.speak(u);
+                  if (window.speechSynthesis) window.speechSynthesis.cancel();
+                  stopLocalEdgeTts();
+                  const testText = `${currentMeta.name}の音声テストです。設定速度で読み上げています。`;
+                  if (currentVoice?.isLocalEdge && currentVoice.localEdgeVoice) {
+                    playLocalEdgeTtsQueue([testText], {
+                      voice: currentVoice.localEdgeVoice,
+                      rate: ttsSettings.rate,
+                      pitch: ttsSettings.pitch,
+                      volume: ttsSettings.volume,
+                      onError: (msg) => showToast(msg, 'warn')
+                    });
+                    return;
+                  }
+                  if (window.speechSynthesis) {
+                    const u = new SpeechSynthesisUtterance(testText);
+                    if (currentVoice?.nativeVoice) u.voice = currentVoice.nativeVoice;
+                    u.rate = ttsSettings.rate;
+                    u.volume = ttsSettings.volume;
+                    u.pitch = ttsSettings.pitch;
+                    window.speechSynthesis.speak(u);
+                  }
                 }}
               >
                 ▶ 再生テスト
@@ -1198,30 +1277,70 @@ export const SettingsPanel = () => {
               <button
                 className="tool-btn"
                 style={{ flex: 1, justifyContent: 'center', background: 'rgba(255,255,255,0.05)', color: 'var(--panel-muted)', border: '1px solid var(--panel-item-border)' }}
-                onClick={() => window.speechSynthesis.cancel()}
+                onClick={() => {
+                  if (window.speechSynthesis) window.speechSynthesis.cancel();
+                  stopLocalEdgeTts();
+                }}
               >
                 ■ 停止
               </button>
             </div>
 
-            {/* ボイス選択（一郎 / 遥） */}
+            {/* ローカル Edge-TTS サーバー疎通確認 */}
+            <div
+              className="setting-row"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                padding: '6px 8px',
+                border: '1px solid var(--panel-item-border)',
+                background: 'var(--panel-item-bg)',
+                fontSize: '10.5px'
+              }}
+            >
+              <span style={{ color: 'var(--panel-text)', opacity: 0.9 }}>
+                ローカルEdge-TTS (127.0.0.1:5055):{' '}
+                <strong style={{ color: localTtsHealth.ok ? '#4ADE80' : localTtsHealth.checking ? 'var(--panel-muted)' : '#F87171' }}>
+                  {localTtsHealth.checking ? '確認中...' : (localTtsHealth.message || '未確認')}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={runLocalTtsHealthCheck}
+                style={{
+                  padding: '3px 8px',
+                  fontSize: '10px',
+                  background: 'transparent',
+                  color: 'var(--panel-text)',
+                  border: '1px solid var(--panel-item-border)',
+                  cursor: 'pointer',
+                  borderRadius: '0px'
+                }}
+              >
+                再確認
+              </button>
+            </div>
+
+            {/* ボイス選択（先頭にローカル七海/啓太 + ブラウザ版） */}
             <div className="setting-row">
               <div className="setting-label">ボイス (VOICE)</div>
-              <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginTop: '6px' }}>
                 {voices.map(v => {
                   const isSelected = v.voiceURI === ttsSettings.voiceURI;
-                  const isHaruka = v.name.toLowerCase().includes('haruka') || v.name.includes('遥') || v.name.includes('はるか');
-                  const label = isHaruka ? '遥 (Haruka)' : '一郎 (Ichiro)';
-                  const savedRate = isHaruka ? voiceRates.haruka : voiceRates.ichiro;
+                  const meta = getVoiceMeta(v);
+                  const savedRate = voiceRates[meta.key];
+                  const savedPitch = voicePitches[meta.key];
+                  const savedVolume = voiceVolumes[meta.key];
                   return (
                     <button
                       key={v.voiceURI}
                       type="button"
                       onClick={() => updateTtsSettings({ voiceURI: v.voiceURI })}
                       style={{
-                        flex: 1,
-                        padding: '10px 12px',
-                        fontSize: '12px',
+                        padding: '9px 6px',
+                        fontSize: '11.5px',
                         fontWeight: 700,
                         border: isSelected ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
                         background: isSelected ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
@@ -1230,24 +1349,24 @@ export const SettingsPanel = () => {
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',
-                        gap: '4px',
+                        gap: '3px',
                         transition: 'all 0.15s',
                         borderRadius: '0px'
                       }}
                     >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                        {isHaruka ? '👩 遥' : '👨 一郎'}
-                        {isSelected && <span style={{ fontSize: '9.5px', opacity: 0.85 }}>[選択中]</span>}
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                        {meta.buttonLabel}
+                        {isSelected && <span style={{ fontSize: '9px', opacity: 0.85 }}>[選択中]</span>}
                       </span>
-                      <span style={{ fontSize: '10px', opacity: 0.8, fontWeight: 'normal' }}>
-                        速度設定: {savedRate.toFixed(1)}x
+                      <span style={{ fontSize: '9.5px', opacity: 0.8, fontWeight: 'normal' }}>
+                        {formatRate(savedRate)}x / P:{savedPitch.toFixed(1)} / V:{Math.round(savedVolume * 100)}%
                       </span>
                     </button>
                   );
                 })}
               </div>
 
-              {/* セレクトボックスも設置（一郎と遥のみ表示） */}
+              {/* セレクトボックスも設置 */}
               <select
                 style={{
                   width: '100%',
@@ -1264,9 +1383,10 @@ export const SettingsPanel = () => {
                 onChange={e => updateTtsSettings({ voiceURI: e.target.value })}
               >
                 {voices.map(v => {
-                  const isHaruka = v.name.toLowerCase().includes('haruka') || v.name.includes('遥') || v.name.includes('はるか');
-                  const label = isHaruka ? '遥 (Haruka)' : '一郎 (Ichiro)';
-                  const savedRate = isHaruka ? voiceRates.haruka : voiceRates.ichiro;
+                  const meta = getVoiceMeta(v);
+                  const savedRate = voiceRates[meta.key];
+                  const savedPitch = voicePitches[meta.key];
+                  const savedVolume = voiceVolumes[meta.key];
                   return (
                     <option
                       key={v.voiceURI}
@@ -1276,7 +1396,7 @@ export const SettingsPanel = () => {
                         color: vals.theme === 'midnight' || vals.theme === 'obsidian' || vals.theme === 'black' ? '#FFF' : '#000'
                       }}
                     >
-                      {label} — 速度: {savedRate.toFixed(1)}x ({v.name})
+                      {meta.label} — {formatRate(savedRate)}x / 音程:{savedPitch.toFixed(1)} / 音量:{Math.round(savedVolume * 100)}%
                     </option>
                   );
                 })}
@@ -1284,44 +1404,46 @@ export const SettingsPanel = () => {
             </div>
             
             <div className="setting-row">
-              {(() => {
-                const currentVoice = voices.find(v => v.voiceURI === ttsSettings.voiceURI);
-                const isHaruka = currentVoice
-                  ? (currentVoice.name.toLowerCase().includes('haruka') || currentVoice.name.includes('遥') || currentVoice.name.includes('はるか'))
-                  : false;
-                const currentName = isHaruka ? '遥' : '一郎';
-                return (
-                  <>
-                    <div className="setting-label">
-                      <span>速度 (SPEED) — <strong>{currentName}専用</strong></span>
-                      <span>{ttsSettings.rate.toFixed(1)}x</span>
-                    </div>
-                    <input
-                      className="setting-slider"
-                      type="range"
-                      min="0.5"
-                      max="3.0"
-                      step="0.1"
-                      value={ttsSettings.rate}
-                      onChange={e => updateTtsSettings({ rate: parseFloat(e.target.value) })}
-                    />
-                  </>
-                );
-              })()}
+              <div className="setting-label">
+                <span>速度 (SPEED) — <strong>{currentMeta.name}専用</strong></span>
+                <span>
+                  {formatRate(ttsSettings.rate)}x
+                  {currentVoice?.isLocalEdge ? ` (${formatEdgeTtsRate(ttsSettings.rate)})` : ''}
+                </span>
+              </div>
+              <input
+                className="setting-slider"
+                type="range"
+                min="0.5"
+                max="3.0"
+                step="0.05"
+                value={ttsSettings.rate}
+                onChange={e => updateTtsSettings({ rate: parseFloat(e.target.value) })}
+              />
             </div>
             <div className="setting-row">
-              <div className="setting-label">音量 (VOL) <span>{Math.round(ttsSettings.volume * 100)}%</span></div>
+              <div className="setting-label">
+                <span>音量 (VOL) — <strong>{currentMeta.name}専用</strong></span>
+                <span>{Math.round(ttsSettings.volume * 100)}%</span>
+              </div>
               <input className="setting-slider" type="range" min="0" max="1" step="0.05" value={ttsSettings.volume} onChange={e => updateTtsSettings({ volume: parseFloat(e.target.value) })} />
             </div>
             <div className="setting-row">
-              <div className="setting-label">音程 (PITCH) <span>{ttsSettings.pitch.toFixed(1)}</span></div>
+              <div className="setting-label">
+                <span>音程 (PITCH) — <strong>{currentMeta.name}専用</strong></span>
+                <span>
+                  {ttsSettings.pitch.toFixed(1)}
+                  {currentVoice?.isLocalEdge ? ` (${formatEdgeTtsPitch(ttsSettings.pitch)})` : ''}
+                </span>
+              </div>
               <input className="setting-slider" type="range" min="0" max="2" step="0.1" value={ttsSettings.pitch} onChange={e => updateTtsSettings({ pitch: parseFloat(e.target.value) })} />
             </div>
             <div style={{ textAlign: 'center', fontSize: '10px', opacity: 0.5, marginTop: '20px', lineHeight: '1.5' }}>
               ※段落をクリックで<br/>その箇所から読み上げ
             </div>
           </div>
-        )}
+          );
+        })()}
 
       </div>
 

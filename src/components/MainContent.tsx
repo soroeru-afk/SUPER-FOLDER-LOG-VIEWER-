@@ -9,6 +9,13 @@ import { FolderExplorer } from './FolderExplorer';
 import { ThemeQuickToggle } from './ThemeQuickToggle';
 import { ImageViewer } from './ImageViewer';
 import { FileMarkIcon, MarkOutlineIcon, MarkPickerGrid, normalizeMarkId } from '../fileMarks';
+import {
+  playLocalEdgeTtsQueue,
+  stopLocalEdgeTts,
+  isLocalEdgeTtsPlaying,
+  subscribeLocalEdgeTtsState,
+  splitTextChunksForLocalTts
+} from '../localEdgeTts';
 
 export const MainContent = () => {
   const {
@@ -722,17 +729,27 @@ export const MainContent = () => {
     }
   }, [isEditing]);
 
+  const isAnyAudioSpeaking = () =>
+    Boolean(
+      (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) ||
+      isLocalEdgeTtsPlaying()
+    );
+
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   useEffect(() => {
-    const handleInterval = setInterval(() => {
-      setIsPlayingAudio(window.speechSynthesis.speaking || window.speechSynthesis.pending);
-    }, 200);
-    return () => clearInterval(handleInterval);
+    const syncPlaying = () => setIsPlayingAudio(isAnyAudioSpeaking());
+    const unsubLocal = subscribeLocalEdgeTtsState(syncPlaying);
+    const handleInterval = setInterval(syncPlaying, 200);
+    return () => {
+      unsubLocal();
+      clearInterval(handleInterval);
+    };
   }, []);
 
   // ファイル切替や編集モード切り替え時に音声を自動停止
   useEffect(() => {
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    stopLocalEdgeTts();
     setIsPlayingAudio(false);
   }, [currentFileObj, isEditing]);
 
@@ -747,12 +764,15 @@ export const MainContent = () => {
   }, [writingMode, currentFileObj, speakerModeEnabled]);
 
   const stopAudio = () => {
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    stopLocalEdgeTts();
     setIsPlayingAudio(false);
   };
 
   const playFromIndex = (texts: string[], startIndex: number) => {
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    stopLocalEdgeTts();
+
     const validTexts: string[] = [];
     for (let i = startIndex; i < texts.length; i++) {
       const raw = texts[i];
@@ -768,10 +788,36 @@ export const MainContent = () => {
       return;
     }
 
+    const v = voices.find(v => v.voiceURI === ttsSettings.voiceURI);
+
+    if (v?.isLocalEdge && v.localEdgeVoice) {
+      const chunks = splitTextChunksForLocalTts(validTexts);
+      if (chunks.length === 0) {
+        setIsPlayingAudio(false);
+        return;
+      }
+      setIsPlayingAudio(true);
+      playLocalEdgeTtsQueue(chunks, {
+        voice: v.localEdgeVoice,
+        rate: ttsSettings.rate,
+        pitch: ttsSettings.pitch,
+        volume: ttsSettings.volume,
+        onError: (msg) => {
+          showToast(msg, 'warn');
+          setIsPlayingAudio(false);
+        }
+      });
+      return;
+    }
+
+    if (!window.speechSynthesis) {
+      setIsPlayingAudio(false);
+      return;
+    }
+
     validTexts.forEach((text, idx) => {
       const u = new SpeechSynthesisUtterance(text);
-      const v = voices.find(v => v.voiceURI === ttsSettings.voiceURI);
-      if (v) u.voice = v;
+      if (v?.nativeVoice) u.voice = v.nativeVoice;
       u.rate = ttsSettings.rate;
       u.volume = ttsSettings.volume;
       u.pitch = ttsSettings.pitch;
@@ -785,7 +831,7 @@ export const MainContent = () => {
   };
 
   const handleLinePlayOrStop = (texts: string[], startIndex: number) => {
-    const isSpeaking = window.speechSynthesis.speaking || window.speechSynthesis.pending || isPlayingAudio;
+    const isSpeaking = isAnyAudioSpeaking() || isPlayingAudio;
     if (isSpeaking) {
       stopAudio();
       return;
@@ -1013,7 +1059,7 @@ export const MainContent = () => {
                 onDoubleClick={!isEditing ? toggleEdit : undefined}
                 onClick={() => {
                   if (window.getSelection()?.toString().length) return;
-                  if (window.speechSynthesis.speaking || window.speechSynthesis.pending || isPlayingAudio) {
+                  if (isAnyAudioSpeaking() || isPlayingAudio) {
                     stopAudio();
                   }
                 }}
@@ -1057,7 +1103,7 @@ export const MainContent = () => {
           onDoubleClick={!isEditing ? toggleEdit : undefined}
           onClick={() => {
             if (window.getSelection()?.toString().length) return;
-            if (window.speechSynthesis.speaking || window.speechSynthesis.pending || isPlayingAudio) {
+            if (isAnyAudioSpeaking() || isPlayingAudio) {
               stopAudio();
             }
           }}
@@ -1112,7 +1158,7 @@ export const MainContent = () => {
                 onDoubleClick={!isEditing ? toggleEdit : undefined}
                 onClick={() => {
                   if (window.getSelection()?.toString().length) return;
-                  if (window.speechSynthesis.speaking || window.speechSynthesis.pending || isPlayingAudio) {
+                  if (isAnyAudioSpeaking() || isPlayingAudio) {
                     stopAudio();
                   }
                 }}
@@ -1140,7 +1186,7 @@ export const MainContent = () => {
         onDoubleClick={!isEditing ? toggleEdit : undefined}
         onClick={() => {
           if (window.getSelection()?.toString().length) return;
-          if (window.speechSynthesis.speaking || window.speechSynthesis.pending || isPlayingAudio) {
+          if (isAnyAudioSpeaking() || isPlayingAudio) {
             stopAudio();
           }
         }}
@@ -1782,7 +1828,7 @@ export const MainContent = () => {
                       className={isPlayingAudio ? 'playing' : ''}
                       style={{display:'inline-flex'}} 
                       onClick={() => {
-                        const isSpeaking = window.speechSynthesis.speaking || window.speechSynthesis.pending || isPlayingAudio;
+                        const isSpeaking = isAnyAudioSpeaking() || isPlayingAudio;
                         if (isSpeaking) {
                           stopAudio();
                         } else {

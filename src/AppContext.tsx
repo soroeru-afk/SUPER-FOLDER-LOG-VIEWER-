@@ -5,6 +5,9 @@ import { THEMES, getPaperSettingsForTheme, setPaperModeForTheme, setPaperColorFo
 import { applySettingsToDOM } from './settingsSync';
 import { migrateFolderVisualSettings } from './folderVisuals';
 import { FileMarkId, FILE_MARK_DEFS, DEFAULT_MARK_COLORS, loadMarkColors, saveMarkColors } from './fileMarks';
+import { TtsVoiceOption, LOCAL_EDGE_VOICE_OPTIONS, LOCAL_NANAMI_URI, LOCAL_KEITA_URI, updateLocalEdgeTtsVolume } from './localEdgeTts';
+
+export type TtsVoiceKey = 'local_nanami' | 'local_keita' | 'ichiro' | 'haruka' | 'nanami' | 'keita';
 
 export interface ToastMessage {
   id: string;
@@ -122,8 +125,10 @@ export interface AppState {
   setSpeakerMode: (val: boolean) => void;
   ttsSettings: TTSSettings;
   updateTtsSettings: (updates: Partial<TTSSettings>) => void;
-  voiceRates: { ichiro: number; haruka: number };
-  voices: SpeechSynthesisVoice[];
+  voiceRates: Record<TtsVoiceKey, number>;
+  voicePitches: Record<TtsVoiceKey, number>;
+  voiceVolumes: Record<TtsVoiceKey, number>;
+  voices: TtsVoiceOption[];
   writingMode: 'horizontal' | 'vertical';
   setWritingMode: (mode: 'horizontal' | 'vertical') => void;
   currentTheme: string;
@@ -327,7 +332,9 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     });
   };
   
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voices, setVoices] = useState<TtsVoiceOption[]>(() => [...LOCAL_EDGE_VOICE_OPTIONS]);
+  const voicesRef = useRef<TtsVoiceOption[]>(voices);
+  voicesRef.current = voices;
   
   const [sortMode, setSortModeState] = useState<'date' | 'name' | 'custom'>(
     () => (localStorage.getItem('lv_sortMode') as 'date' | 'name' | 'custom') || 'date'
@@ -807,150 +814,325 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     localStorage.setItem('lv_sortDirection', dir);
   };
   
-  const detectVoiceKey = (nameOrUri: string): 'ichiro' | 'haruka' => {
+  const detectVoiceKey = (nameOrUri: string): TtsVoiceKey => {
     const lower = (nameOrUri || '').toLowerCase();
+    if (
+      lower === LOCAL_NANAMI_URI.toLowerCase() ||
+      lower.includes('local-edge-tts:ja-jp-nanami') ||
+      lower.includes('ja-jp-nanamineural') ||
+      ((lower.includes('[ローカル]') || lower.includes('local')) && (lower.includes('nanami') || lower.includes('七海')))
+    ) {
+      return 'local_nanami';
+    }
+    if (
+      lower === LOCAL_KEITA_URI.toLowerCase() ||
+      lower.includes('local-edge-tts:ja-jp-keita') ||
+      lower.includes('ja-jp-keitaneural') ||
+      ((lower.includes('[ローカル]') || lower.includes('local')) && (lower.includes('keita') || lower.includes('啓太')))
+    ) {
+      return 'local_keita';
+    }
+    if (lower.includes('nanami') || lower.includes('七海') || lower.includes('ななみ')) {
+      return 'nanami';
+    }
+    if (lower.includes('keita') || lower.includes('啓太') || lower.includes('けいた')) {
+      return 'keita';
+    }
     if (lower.includes('haruka') || lower.includes('遥') || lower.includes('はるか')) {
       return 'haruka';
     }
     return 'ichiro';
   };
 
-  const [voiceRates, setVoiceRates] = useState<{ ichiro: number; haruka: number }>(() => {
-    const savedIchiro = localStorage.getItem('lv_ttsRate_ichiro');
-    const savedHaruka = localStorage.getItem('lv_ttsRate_haruka');
-    const legacyRate = localStorage.getItem('lv_ttsRate');
-    const defaultRate = legacyRate ? parseFloat(legacyRate) : 1.0;
+  // Nanami / Keita の初期プリセット（未適用時のみ1回反映し、以降はユーザーの保存値を優先）
+  const ensureNanamiKeitaPreset = () => {
+    if (!localStorage.getItem('lv_tts_nk_preset_v1')) {
+      localStorage.setItem('lv_ttsRate_nanami', '1.2');
+      localStorage.setItem('lv_ttsPitch_nanami', '1.1');
+      localStorage.setItem('lv_ttsRate_keita', '1.2');
+      localStorage.setItem('lv_ttsPitch_keita', '0.5');
+      localStorage.setItem('lv_tts_nk_preset_v1', '1');
+    }
+    if (!localStorage.getItem('lv_tts_local_edge_preset_v1')) {
+      localStorage.setItem('lv_ttsRate_local_nanami', '1.25');
+      localStorage.setItem('lv_ttsPitch_local_nanami', '1.2');
+      localStorage.setItem('lv_ttsVolume_local_nanami', '0.8');
+      localStorage.setItem('lv_ttsRate_local_keita', '1.15');
+      localStorage.setItem('lv_ttsPitch_local_keita', '0.5');
+      localStorage.setItem('lv_ttsVolume_local_keita', '1.0');
+      localStorage.setItem('lv_tts_local_edge_preset_v1', '1');
+    }
+  };
+
+  const readSavedFloat = (key: string, fallback: number): number => {
+    const raw = localStorage.getItem(key);
+    if (raw === null || raw === '') return fallback;
+    const parsed = parseFloat(raw);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  };
+
+  const [voiceRates, setVoiceRates] = useState<Record<TtsVoiceKey, number>>(() => {
+    ensureNanamiKeitaPreset();
+    const legacyRate = readSavedFloat('lv_ttsRate', 1.0);
     return {
-      ichiro: savedIchiro ? parseFloat(savedIchiro) : defaultRate,
-      haruka: savedHaruka ? parseFloat(savedHaruka) : defaultRate
+      local_nanami: readSavedFloat('lv_ttsRate_local_nanami', 1.25),
+      local_keita: readSavedFloat('lv_ttsRate_local_keita', 1.15),
+      ichiro: readSavedFloat('lv_ttsRate_ichiro', legacyRate),
+      haruka: readSavedFloat('lv_ttsRate_haruka', legacyRate),
+      nanami: readSavedFloat('lv_ttsRate_nanami', 1.2),
+      keita: readSavedFloat('lv_ttsRate_keita', 1.2)
     };
   });
 
+  const [voicePitches, setVoicePitches] = useState<Record<TtsVoiceKey, number>>(() => {
+    ensureNanamiKeitaPreset();
+    const legacyPitch = readSavedFloat('lv_ttsPitch', 1.0);
+    return {
+      local_nanami: readSavedFloat('lv_ttsPitch_local_nanami', 1.2),
+      local_keita: readSavedFloat('lv_ttsPitch_local_keita', 0.5),
+      ichiro: readSavedFloat('lv_ttsPitch_ichiro', legacyPitch),
+      haruka: readSavedFloat('lv_ttsPitch_haruka', legacyPitch),
+      nanami: readSavedFloat('lv_ttsPitch_nanami', 1.1),
+      keita: readSavedFloat('lv_ttsPitch_keita', 0.5)
+    };
+  });
+
+  const [voiceVolumes, setVoiceVolumes] = useState<Record<TtsVoiceKey, number>>(() => {
+    ensureNanamiKeitaPreset();
+    const legacyVolume = readSavedFloat('lv_ttsVolume', 1.0);
+    return {
+      local_nanami: readSavedFloat('lv_ttsVolume_local_nanami', 0.8),
+      local_keita: readSavedFloat('lv_ttsVolume_local_keita', 1.0),
+      ichiro: readSavedFloat('lv_ttsVolume_ichiro', legacyVolume),
+      haruka: readSavedFloat('lv_ttsVolume_haruka', legacyVolume),
+      nanami: readSavedFloat('lv_ttsVolume_nanami', legacyVolume),
+      keita: readSavedFloat('lv_ttsVolume_keita', legacyVolume)
+    };
+  });
+
+  const voiceRatesRef = useRef(voiceRates);
+  voiceRatesRef.current = voiceRates;
+  const voicePitchesRef = useRef(voicePitches);
+  voicePitchesRef.current = voicePitches;
+  const voiceVolumesRef = useRef(voiceVolumes);
+  voiceVolumesRef.current = voiceVolumes;
+
   const [ttsSettings, setTtsSettings] = useState<TTSSettings>(() => {
-    const savedVoiceURI = localStorage.getItem('lv_ttsVoiceURI') || '';
+    ensureNanamiKeitaPreset();
+    const savedVoiceURI = localStorage.getItem('lv_ttsVoiceURI') || LOCAL_NANAMI_URI;
     const vKey = detectVoiceKey(savedVoiceURI);
-    const savedIchiro = localStorage.getItem('lv_ttsRate_ichiro');
-    const savedHaruka = localStorage.getItem('lv_ttsRate_haruka');
-    const legacyRate = localStorage.getItem('lv_ttsRate');
-    const defaultRate = legacyRate ? parseFloat(legacyRate) : 1.0;
-    const initialRate = vKey === 'haruka'
-      ? (savedHaruka ? parseFloat(savedHaruka) : defaultRate)
-      : (savedIchiro ? parseFloat(savedIchiro) : defaultRate);
+    const legacyRate = readSavedFloat('lv_ttsRate', 1.0);
+    const legacyPitch = readSavedFloat('lv_ttsPitch', 1.0);
+    const legacyVolume = readSavedFloat('lv_ttsVolume', 1.0);
+    const rateMap: Record<TtsVoiceKey, number> = {
+      local_nanami: readSavedFloat('lv_ttsRate_local_nanami', 1.25),
+      local_keita: readSavedFloat('lv_ttsRate_local_keita', 1.15),
+      ichiro: readSavedFloat('lv_ttsRate_ichiro', legacyRate),
+      haruka: readSavedFloat('lv_ttsRate_haruka', legacyRate),
+      nanami: readSavedFloat('lv_ttsRate_nanami', 1.2),
+      keita: readSavedFloat('lv_ttsRate_keita', 1.2)
+    };
+    const pitchMap: Record<TtsVoiceKey, number> = {
+      local_nanami: readSavedFloat('lv_ttsPitch_local_nanami', 1.2),
+      local_keita: readSavedFloat('lv_ttsPitch_local_keita', 0.5),
+      ichiro: readSavedFloat('lv_ttsPitch_ichiro', legacyPitch),
+      haruka: readSavedFloat('lv_ttsPitch_haruka', legacyPitch),
+      nanami: readSavedFloat('lv_ttsPitch_nanami', 1.1),
+      keita: readSavedFloat('lv_ttsPitch_keita', 0.5)
+    };
+    const volumeMap: Record<TtsVoiceKey, number> = {
+      local_nanami: readSavedFloat('lv_ttsVolume_local_nanami', 0.8),
+      local_keita: readSavedFloat('lv_ttsVolume_local_keita', 1.0),
+      ichiro: readSavedFloat('lv_ttsVolume_ichiro', legacyVolume),
+      haruka: readSavedFloat('lv_ttsVolume_haruka', legacyVolume),
+      nanami: readSavedFloat('lv_ttsVolume_nanami', legacyVolume),
+      keita: readSavedFloat('lv_ttsVolume_keita', legacyVolume)
+    };
 
     return {
-      rate: initialRate,
-      volume: parseFloat(localStorage.getItem('lv_ttsVolume') || '1.0'),
-      pitch: parseFloat(localStorage.getItem('lv_ttsPitch') || '1.0'),
+      rate: rateMap[vKey],
+      volume: volumeMap[vKey],
+      pitch: pitchMap[vKey],
       voiceURI: savedVoiceURI
     };
   });
 
+  const ttsSettingsRef = useRef(ttsSettings);
+  ttsSettingsRef.current = ttsSettings;
+
   useEffect(() => {
+    const toOption = (voice: SpeechSynthesisVoice): TtsVoiceOption => ({
+      voiceURI: voice.voiceURI,
+      name: voice.name,
+      lang: voice.lang,
+      isLocalEdge: false,
+      nativeVoice: voice
+    });
+
     const loadVoices = () => {
-      let v = window.speechSynthesis.getVoices();
+      const v = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+      const nativeOptions: TtsVoiceOption[] = [];
+
       if (v.length > 0) {
         // Google の音声は除外
         const nonGoogle = v.filter(voice => !voice.name.toLowerCase().includes('google'));
-        
-        // 「一郎」と「遥」のみを優先抽出（あゆみ・さやかは除外）
-        const ichiroVoices = nonGoogle.filter(voice => 
+
+        // 「一郎」「遥」「七海」「啓太」の4人のみを抽出（あゆみ・さやか等は除外）
+        const ichiroVoices = nonGoogle.filter(voice =>
           voice.name.toLowerCase().includes('ichiro') || voice.name.includes('一郎')
         );
-        const harukaVoices = nonGoogle.filter(voice => 
+        const harukaVoices = nonGoogle.filter(voice =>
           voice.name.toLowerCase().includes('haruka') || voice.name.includes('遥') || voice.name.includes('はるか')
         );
+        const nanamiVoices = nonGoogle.filter(voice =>
+          voice.name.toLowerCase().includes('nanami') || voice.name.includes('七海') || voice.name.includes('ななみ')
+        );
+        const keitaVoices = nonGoogle.filter(voice =>
+          voice.name.toLowerCase().includes('keita') || voice.name.includes('啓太') || voice.name.includes('けいた')
+        );
 
-        let finalVoices: SpeechSynthesisVoice[] = [];
-        if (ichiroVoices.length > 0 || harukaVoices.length > 0) {
-          if (ichiroVoices[0]) finalVoices.push(ichiroVoices[0]);
-          if (harukaVoices[0]) finalVoices.push(harukaVoices[0]);
+        if (ichiroVoices.length > 0 || harukaVoices.length > 0 || nanamiVoices.length > 0 || keitaVoices.length > 0) {
+          if (ichiroVoices[0]) nativeOptions.push(toOption(ichiroVoices[0]));
+          if (harukaVoices[0]) nativeOptions.push(toOption(harukaVoices[0]));
+          if (nanamiVoices[0]) nativeOptions.push(toOption(nanamiVoices[0]));
+          if (keitaVoices[0]) nativeOptions.push(toOption(keitaVoices[0]));
         } else {
-          // もしシステムに一郎・遥が存在しない環境（Mac等）のためのフォールバック（最大2音声）
+          // もしシステムに上記4音声が存在しない環境（Mac等）のためのフォールバック（最大2音声）
           const jaVoices = nonGoogle.filter(voice => voice.lang.toLowerCase().startsWith('ja'));
-          finalVoices = jaVoices.length > 0 ? jaVoices.slice(0, 2) : nonGoogle.slice(0, 2);
+          const fallbackNative = jaVoices.length > 0 ? jaVoices.slice(0, 2) : nonGoogle.slice(0, 2);
+          fallbackNative.forEach(fv => nativeOptions.push(toOption(fv)));
         }
+      }
 
-        setVoices(finalVoices);
+      // 先頭にローカル Edge-TTS (Nanami / Keita) を配置
+      const finalVoices: TtsVoiceOption[] = [...LOCAL_EDGE_VOICE_OPTIONS, ...nativeOptions];
+      voicesRef.current = finalVoices;
+      setVoices(finalVoices);
 
-        const currentSavedURI = localStorage.getItem('lv_ttsVoiceURI') || '';
-        const currentSelected = finalVoices.find(voice => voice.voiceURI === currentSavedURI);
+      const currentSavedURI = localStorage.getItem('lv_ttsVoiceURI') || '';
+      const currentSelected = finalVoices.find(voice => voice.voiceURI === currentSavedURI);
+      const rates = voiceRatesRef.current;
+      const pitches = voicePitchesRef.current;
+      const volumes = voiceVolumesRef.current;
 
-        if (currentSelected) {
-          const vKey = detectVoiceKey(currentSelected.name + ' ' + currentSelected.voiceURI);
-          const activeRate = vKey === 'haruka' ? voiceRates.haruka : voiceRates.ichiro;
-          setTtsSettings(prev => ({
-            ...prev,
-            voiceURI: currentSelected.voiceURI,
-            rate: activeRate
-          }));
-        } else {
-          // 以前のあゆみ・さやか等や未設定の場合：一郎を優先選択
-          const defaultVoice = finalVoices.find(voice => 
-            voice.name.toLowerCase().includes('ichiro') || voice.name.includes('一郎')
-          ) || finalVoices[0];
+      if (currentSelected) {
+        const vKey = detectVoiceKey(currentSelected.name + ' ' + currentSelected.voiceURI);
+        const activeRate = rates[vKey];
+        const activePitch = pitches[vKey];
+        const activeVolume = volumes[vKey];
+        const nextSettings = {
+          ...ttsSettingsRef.current,
+          voiceURI: currentSelected.voiceURI,
+          rate: activeRate,
+          pitch: activePitch,
+          volume: activeVolume
+        };
+        ttsSettingsRef.current = nextSettings;
+        setTtsSettings(nextSettings);
+        localStorage.setItem('lv_ttsRate', activeRate.toString());
+        localStorage.setItem('lv_ttsPitch', activePitch.toString());
+        localStorage.setItem('lv_ttsVolume', activeVolume.toString());
+      } else {
+        // 未設定や存在しないURIの場合：一郎（あれば）または先頭のローカル七海を選択
+        const defaultVoice =
+          finalVoices.find(voice => !voice.isLocalEdge && (voice.name.toLowerCase().includes('ichiro') || voice.name.includes('一郎'))) ||
+          finalVoices[0];
 
-          if (defaultVoice) {
-            const vKey = detectVoiceKey(defaultVoice.name + ' ' + defaultVoice.voiceURI);
-            const activeRate = vKey === 'haruka' ? voiceRates.haruka : voiceRates.ichiro;
-            setTtsSettings(prev => ({
-              ...prev,
-              voiceURI: defaultVoice.voiceURI,
-              rate: activeRate
-            }));
-            localStorage.setItem('lv_ttsVoiceURI', defaultVoice.voiceURI);
-            localStorage.setItem('lv_ttsRate', activeRate.toString());
-          }
+        if (defaultVoice) {
+          const vKey = detectVoiceKey(defaultVoice.name + ' ' + defaultVoice.voiceURI);
+          const activeRate = rates[vKey];
+          const activePitch = pitches[vKey];
+          const activeVolume = volumes[vKey];
+          const nextSettings = {
+            ...ttsSettingsRef.current,
+            voiceURI: defaultVoice.voiceURI,
+            rate: activeRate,
+            pitch: activePitch,
+            volume: activeVolume
+          };
+          ttsSettingsRef.current = nextSettings;
+          setTtsSettings(nextSettings);
+          localStorage.setItem('lv_ttsVoiceURI', defaultVoice.voiceURI);
+          localStorage.setItem('lv_ttsRate', activeRate.toString());
+          localStorage.setItem('lv_ttsPitch', activePitch.toString());
+          localStorage.setItem('lv_ttsVolume', activeVolume.toString());
         }
       }
     };
+
     loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-  }, [voiceRates.ichiro, voiceRates.haruka]);
+    if (window.speechSynthesis) {
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+  }, []);
 
   const updateTtsSettings = (updates: Partial<TTSSettings>) => {
-    setTtsSettings(prev => {
-      let nextVoiceURI = updates.voiceURI !== undefined ? updates.voiceURI : prev.voiceURI;
-      let nextRate = updates.rate !== undefined ? updates.rate : prev.rate;
+    const prev = ttsSettingsRef.current;
+    const nextVoiceURI = updates.voiceURI !== undefined ? updates.voiceURI : prev.voiceURI;
+    const targetVoice = voicesRef.current.find(v => v.voiceURI === nextVoiceURI);
+    const vKey = detectVoiceKey((targetVoice ? targetVoice.name : '') + ' ' + nextVoiceURI);
 
-      // ボイスが切り替えられた場合：そのボイス（一郎 or 遥）に保持されている個別速度へ自動切り替え
-      if (updates.voiceURI !== undefined && updates.voiceURI !== prev.voiceURI) {
-        const targetVoice = voices.find(v => v.voiceURI === updates.voiceURI);
-        const vKey = detectVoiceKey((targetVoice ? targetVoice.name : '') + ' ' + updates.voiceURI);
-        nextRate = vKey === 'haruka' ? voiceRates.haruka : voiceRates.ichiro;
+    let nextRate = updates.rate !== undefined ? updates.rate : prev.rate;
+    let nextPitch = updates.pitch !== undefined ? updates.pitch : prev.pitch;
+    let nextVolume = updates.volume !== undefined ? updates.volume : prev.volume;
+
+    // ボイスが切り替えられた場合：そのボイスに保持されている個別速度・音程・音量へ自動切り替え
+    if (updates.voiceURI !== undefined && updates.voiceURI !== prev.voiceURI) {
+      if (updates.rate === undefined) {
+        nextRate = voiceRatesRef.current[vKey];
       }
-
-      // 速度が変更された場合：現在選択されているボイス専用の速度として保存
-      if (updates.rate !== undefined) {
-        const currentVoice = voices.find(v => v.voiceURI === nextVoiceURI);
-        const vKey = detectVoiceKey((currentVoice ? currentVoice.name : '') + ' ' + nextVoiceURI);
-        if (vKey === 'haruka') {
-          setVoiceRates(vr => {
-            const nextVr = { ...vr, haruka: updates.rate! };
-            localStorage.setItem('lv_ttsRate_haruka', updates.rate!.toString());
-            return nextVr;
-          });
-        } else {
-          setVoiceRates(vr => {
-            const nextVr = { ...vr, ichiro: updates.rate! };
-            localStorage.setItem('lv_ttsRate_ichiro', updates.rate!.toString());
-            return nextVr;
-          });
-        }
+      if (updates.pitch === undefined) {
+        nextPitch = voicePitchesRef.current[vKey];
       }
+      if (updates.volume === undefined) {
+        nextVolume = voiceVolumesRef.current[vKey];
+      }
+    }
 
-      const next = {
-        ...prev,
-        ...updates,
-        rate: nextRate,
-        voiceURI: nextVoiceURI
-      };
+    // 速度が変更された場合：現在選択されているボイス専用の速度として保存
+    if (updates.rate !== undefined) {
+      const rateVal = updates.rate;
+      const nextRates = { ...voiceRatesRef.current, [vKey]: rateVal };
+      voiceRatesRef.current = nextRates;
+      setVoiceRates(nextRates);
+      localStorage.setItem(`lv_ttsRate_${vKey}`, rateVal.toString());
+    }
 
-      localStorage.setItem('lv_ttsRate', next.rate.toString());
-      localStorage.setItem('lv_ttsVolume', next.volume.toString());
-      localStorage.setItem('lv_ttsPitch', next.pitch.toString());
-      localStorage.setItem('lv_ttsVoiceURI', next.voiceURI);
-      return next;
-    });
+    // 音程が変更された場合：現在選択されているボイス専用の音程として保存
+    if (updates.pitch !== undefined) {
+      const pitchVal = updates.pitch;
+      const nextPitches = { ...voicePitchesRef.current, [vKey]: pitchVal };
+      voicePitchesRef.current = nextPitches;
+      setVoicePitches(nextPitches);
+      localStorage.setItem(`lv_ttsPitch_${vKey}`, pitchVal.toString());
+    }
+
+    // 音量が変更された場合：現在選択されているボイス専用の音量として保存＋再生中Gainへ即時反映
+    if (updates.volume !== undefined) {
+      const volumeVal = updates.volume;
+      const nextVolumes = { ...voiceVolumesRef.current, [vKey]: volumeVal };
+      voiceVolumesRef.current = nextVolumes;
+      setVoiceVolumes(nextVolumes);
+      localStorage.setItem(`lv_ttsVolume_${vKey}`, volumeVal.toString());
+      updateLocalEdgeTtsVolume(volumeVal);
+    }
+
+    const next: TTSSettings = {
+      ...prev,
+      ...updates,
+      rate: nextRate,
+      pitch: nextPitch,
+      volume: nextVolume,
+      voiceURI: nextVoiceURI
+    };
+
+    ttsSettingsRef.current = next;
+    setTtsSettings(next);
+
+    localStorage.setItem('lv_ttsRate', next.rate.toString());
+    localStorage.setItem('lv_ttsVolume', next.volume.toString());
+    localStorage.setItem('lv_ttsPitch', next.pitch.toString());
+    localStorage.setItem('lv_ttsVoiceURI', next.voiceURI);
   };
 
   const [lang, setLangState] = useState<Language>(() => (localStorage.getItem('lv_lang') as Language) || 'ja');
@@ -3605,7 +3787,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       renameCurrentFile, renameFolder, deleteFolder, moveFolder, isMoveFolderModalOpen, movingFolderPath, movingFolderPaths, openMoveFolderDialog, closeMoveFolderDialog, execBulkMoveFolders, execBulkDeleteFolders, createNewFolder, createNewFile, importExistingFiles, lang, setLang, t, speakerModeEnabled, setSpeakerMode,
       isNewFolderModalOpen, newFolderInitialParentPath, openNewFolderDialog, closeNewFolderDialog,
       isNewFileModalOpen, newFileInitialCategory, openNewFileDialog, closeNewFileDialog, createAndOpenFile,
-      ttsSettings, updateTtsSettings, voiceRates, voices, writingMode, setWritingMode,
+      ttsSettings, updateTtsSettings, voiceRates, voicePitches, voiceVolumes, voices, writingMode, setWritingMode,
       currentTheme, setTheme, cycleTheme,
       paperMode, paperColor, setPaperColor, setPaperMode, togglePaperMode, loadPaperForTheme,
       mainBgWhite, setMainBgWhite, toggleMainBgWhite,
