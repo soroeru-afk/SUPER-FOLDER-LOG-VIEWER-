@@ -1520,6 +1520,15 @@ html[data-sidebar-pos="right"] #settings-panel,
 }
 #move-btn:hover, #folder-edit-btn:hover, #rename-file-btn:hover, #stop-audio-btn:hover { background: var(--btn-hover); }
 
+.audio-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto; /* 一番右端で独立 */
+}
+.audio-toolbar-group #play-audio-btn {
+  margin-left: 0;
+}
 #play-audio-btn {
   display: none;
   align-items: center;
@@ -1546,6 +1555,30 @@ html[data-sidebar-pos="right"] #settings-panel,
   border-color: #EF4444;
   color: #EF4444;
   background: rgba(239, 68, 68, 0.08);
+}
+#voice-quick-select {
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: 0px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  border: 1px solid var(--btn-border);
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  font-family: var(--font-body);
+  outline: none;
+  max-width: 136px;
+  transition: background 0.12s, border-color 0.12s;
+}
+#voice-quick-select:hover {
+  background: var(--btn-hover);
+}
+#voice-quick-select option {
+  background: var(--btn-bg);
+  color: var(--btn-text);
 }
 #delete-file-btn { border: 1px solid rgba(239,68,68,0.35); background: rgba(239,68,68,0.08); color: #EF4444; }
 #delete-file-btn:hover { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.6); }

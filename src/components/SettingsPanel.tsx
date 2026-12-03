@@ -16,7 +16,7 @@ import {
 export const SettingsPanel = () => {
   const { 
     settingsOpen, toggleSettings, t, lang, speakerModeEnabled, setSpeakerMode, 
-    ttsSettings, updateTtsSettings, voiceRates, voicePitches, voiceVolumes, voices, paperMode, setPaperMode, 
+    ttsSettings, updateTtsSettings, resetTtsVoiceSettings, voiceRates, voicePitches, voiceVolumes, voices, paperMode, setPaperMode, 
     paperColor, setPaperColor, loadPaperForTheme, sidebarPosition, setSidebarPosition,
     showThumbnails, setShowThumbnails,
     dirHandle, fileShortcuts, exportShortcutsJson, importShortcuts, syncShortcutsToFolder, showToast,
@@ -1438,7 +1438,67 @@ export const SettingsPanel = () => {
               </div>
               <input className="setting-slider" type="range" min="0" max="2" step="0.1" value={ttsSettings.pitch} onChange={e => updateTtsSettings({ pitch: parseFloat(e.target.value) })} />
             </div>
-            <div style={{ textAlign: 'center', fontSize: '10px', opacity: 0.5, marginTop: '20px', lineHeight: '1.5' }}>
+            <div className="setting-row" style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--panel-tab-border)' }}>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetTtsVoiceSettings(currentMeta.key);
+                    showToast(`${currentMeta.name}の音声設定を初期値に戻しました`, 'info');
+                  }}
+                  title={`${currentMeta.name}の速度・音量・音程を初期設定に戻します`}
+                  style={{
+                    flex: 1,
+                    minWidth: '120px',
+                    padding: '6px 8px',
+                    fontSize: '10.5px',
+                    fontWeight: 700,
+                    border: '1px solid var(--panel-item-border)',
+                    background: 'var(--panel-item-bg)',
+                    color: 'var(--panel-text)',
+                    cursor: 'pointer',
+                    borderRadius: '0px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    transition: 'all 0.15s'
+                  }}
+                >
+                  <span style={{ fontSize: '11px' }}>↺</span>
+                  <span>{currentMeta.name}を初期設定</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetTtsVoiceSettings();
+                    showToast('全ボイスの音声設定を初期値に戻しました', 'info');
+                  }}
+                  title="すべてのボイス（七海・啓太・一郎・遥）の速度・音量・音程を初期設定に戻します"
+                  style={{
+                    flex: 1,
+                    minWidth: '120px',
+                    padding: '6px 8px',
+                    fontSize: '10.5px',
+                    fontWeight: 700,
+                    border: '1px solid var(--panel-item-border)',
+                    background: 'var(--panel-item-bg)',
+                    color: 'var(--panel-text)',
+                    cursor: 'pointer',
+                    borderRadius: '0px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    transition: 'all 0.15s'
+                  }}
+                >
+                  <span style={{ fontSize: '11px' }}>↺</span>
+                  <span>全ボイス初期設定</span>
+                </button>
+              </div>
+            </div>
+            <div style={{ textAlign: 'center', fontSize: '10px', opacity: 0.5, marginTop: '14px', lineHeight: '1.5' }}>
               ※段落をクリックで<br/>その箇所から読み上げ
             </div>
           </div>

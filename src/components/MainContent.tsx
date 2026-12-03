@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useAppContext } from '../AppContext';
+import { useAppContext, TTSSettings } from '../AppContext';
 import { EditIcon, SaveIcon, MoveIcon, FolderIcon, SpeakerIcon, ReadIcon, DeleteIcon, CopyIcon, ShortcutIcon, UnlinkIcon, ImageIcon, SearchIcon } from './Icons';
 import { ChevronsLeft, ChevronLeft, ChevronsRight, ChevronRight } from 'lucide-react';
 import { extractFirstSentence, highlightText, highlightTextSafe, linkifyUrls, escHtml, getDirectoryHandleByPath, isImageFilename, cleanChatNoise, isNoiseLine, isAudioNoise, sortFoldersHierarchically } from '../utils';
@@ -10,9 +10,11 @@ import { ThemeQuickToggle } from './ThemeQuickToggle';
 import { ImageViewer } from './ImageViewer';
 import { FileMarkIcon, MarkOutlineIcon, MarkPickerGrid, normalizeMarkId } from '../fileMarks';
 import {
+  TtsVoiceOption,
   playLocalEdgeTtsQueue,
   stopLocalEdgeTts,
   isLocalEdgeTtsPlaying,
+  getLocalEdgeTtsChunkProgress,
   subscribeLocalEdgeTtsState,
   splitTextChunksForLocalTts
 } from '../localEdgeTts';
@@ -27,7 +29,7 @@ export const MainContent = () => {
     fileShortcuts,
     renameFolder, deleteFolder, selectedFiles, selectedFileMap,
     toast, showToast,
-    lang, t, speakerModeEnabled, ttsSettings, voices, writingMode, setWritingMode,
+    lang, t, speakerModeEnabled, ttsSettings, updateTtsSettings, voices, writingMode, setWritingMode,
     paperMode, paperColor, setPaperColor, setPaperMode, togglePaperMode, fileMarks, setFileMark, markColors, hasPrevFile, hasNextFile, goToPrevFile, goToNextFile,
     mainBgWhite, toggleMainBgWhite,
     showImageFiles, toggleShowImageFiles,
@@ -729,10 +731,18 @@ export const MainContent = () => {
     }
   }, [isEditing]);
 
+  const playbackChunksRef = useRef<string[]>([]);
+  const playbackChunkIndexRef = useRef<number>(0);
+  const nativeSessionIdRef = useRef<number>(0);
+  const nativeChunkCharRatioRef = useRef<number>(0);
+  const nativeRestartTimerRef = useRef<number | null>(null);
+  const activePlaybackVoiceURIRef = useRef<string>('');
+
   const isAnyAudioSpeaking = () =>
     Boolean(
       (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) ||
-      isLocalEdgeTtsPlaying()
+      isLocalEdgeTtsPlaying() ||
+      nativeRestartTimerRef.current !== null
     );
 
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -746,11 +756,28 @@ export const MainContent = () => {
     };
   }, []);
 
-  // ファイル切替や編集モード切り替え時に音声を自動停止
-  useEffect(() => {
+  const clearNativeRestartTimer = () => {
+    if (nativeRestartTimerRef.current !== null) {
+      window.clearTimeout(nativeRestartTimerRef.current);
+      nativeRestartTimerRef.current = null;
+    }
+  };
+
+  const stopAudio = () => {
+    nativeSessionIdRef.current += 1;
+    clearNativeRestartTimer();
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     stopLocalEdgeTts();
+    playbackChunksRef.current = [];
+    playbackChunkIndexRef.current = 0;
+    nativeChunkCharRatioRef.current = 0;
+    activePlaybackVoiceURIRef.current = '';
     setIsPlayingAudio(false);
+  };
+
+  // ファイル切替や編集モード切り替え時に音声を自動停止
+  useEffect(() => {
+    stopAudio();
   }, [currentFileObj, isEditing]);
 
   useEffect(() => {
@@ -763,16 +790,128 @@ export const MainContent = () => {
     }
   }, [writingMode, currentFileObj, speakerModeEnabled]);
 
-  const stopAudio = () => {
+  const playChunksFromIndex = (
+    chunks: string[],
+    startIndex: number,
+    settingsOverride?: TTSSettings
+  ) => {
+    const wasNativeSpeaking = Boolean(
+      window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+    );
+    nativeSessionIdRef.current += 1;
+    clearNativeRestartTimer();
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     stopLocalEdgeTts();
-    setIsPlayingAudio(false);
+
+    if (chunks.length === 0 || startIndex >= chunks.length) {
+      playbackChunksRef.current = [];
+      playbackChunkIndexRef.current = 0;
+      nativeChunkCharRatioRef.current = 0;
+      activePlaybackVoiceURIRef.current = '';
+      setIsPlayingAudio(false);
+      return;
+    }
+
+    const activeSettings = settingsOverride || ttsSettings;
+    const v = voices.find(voice => voice.voiceURI === activeSettings.voiceURI);
+
+    playbackChunksRef.current = chunks;
+    playbackChunkIndexRef.current = startIndex;
+    nativeChunkCharRatioRef.current = 0;
+    activePlaybackVoiceURIRef.current = activeSettings.voiceURI;
+
+    if (v?.isLocalEdge && v.localEdgeVoice) {
+      const remainingChunks = chunks.slice(startIndex);
+      setIsPlayingAudio(true);
+      playLocalEdgeTtsQueue(remainingChunks, {
+        voice: v.localEdgeVoice,
+        rate: activeSettings.rate,
+        pitch: activeSettings.pitch,
+        volume: activeSettings.volume,
+        onChunkStart: (offset) => {
+          playbackChunkIndexRef.current = startIndex + offset;
+        },
+        onComplete: () => {
+          playbackChunksRef.current = [];
+          playbackChunkIndexRef.current = 0;
+          activePlaybackVoiceURIRef.current = '';
+        },
+        onError: (msg) => {
+          showToast(msg, 'warn');
+          playbackChunksRef.current = [];
+          playbackChunkIndexRef.current = 0;
+          activePlaybackVoiceURIRef.current = '';
+          setIsPlayingAudio(false);
+        }
+      });
+      return;
+    }
+
+    if (!window.speechSynthesis) {
+      playbackChunksRef.current = [];
+      playbackChunkIndexRef.current = 0;
+      activePlaybackVoiceURIRef.current = '';
+      setIsPlayingAudio(false);
+      return;
+    }
+
+    const mySessionId = nativeSessionIdRef.current;
+    const speakStep = (idx: number) => {
+      if (nativeSessionIdRef.current !== mySessionId) return;
+      if (idx >= chunks.length) {
+        playbackChunksRef.current = [];
+        playbackChunkIndexRef.current = 0;
+        nativeChunkCharRatioRef.current = 0;
+        activePlaybackVoiceURIRef.current = '';
+        setIsPlayingAudio(false);
+        return;
+      }
+
+      playbackChunkIndexRef.current = idx;
+      nativeChunkCharRatioRef.current = 0;
+
+      const chunkText = chunks[idx];
+      const u = new SpeechSynthesisUtterance(chunkText);
+      if (v?.nativeVoice) u.voice = v.nativeVoice;
+      u.rate = activeSettings.rate;
+      u.volume = activeSettings.volume;
+      u.pitch = activeSettings.pitch;
+
+      u.onboundary = (ev) => {
+        if (nativeSessionIdRef.current === mySessionId && chunkText.length > 0 && typeof ev.charIndex === 'number') {
+          nativeChunkCharRatioRef.current = Math.min(1, ev.charIndex / chunkText.length);
+        }
+      };
+      u.onend = () => {
+        if (nativeSessionIdRef.current !== mySessionId) return;
+        speakStep(idx + 1);
+      };
+      u.onerror = (ev) => {
+        if (nativeSessionIdRef.current !== mySessionId) return;
+        if (ev.error === 'interrupted' || ev.error === 'canceled') return;
+        playbackChunksRef.current = [];
+        playbackChunkIndexRef.current = 0;
+        nativeChunkCharRatioRef.current = 0;
+        activePlaybackVoiceURIRef.current = '';
+        setIsPlayingAudio(false);
+      };
+
+      window.speechSynthesis.speak(u);
+    };
+
+    setIsPlayingAudio(true);
+    if (wasNativeSpeaking) {
+      // Chromiumでcancel()直後のspeak()が稀に無視される現象を防ぐため微小ディレイ後に再開
+      nativeRestartTimerRef.current = window.setTimeout(() => {
+        nativeRestartTimerRef.current = null;
+        speakStep(startIndex);
+      }, 40);
+    } else {
+      speakStep(startIndex);
+    }
   };
 
   const playFromIndex = (texts: string[], startIndex: number) => {
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
-    stopLocalEdgeTts();
-
     const validTexts: string[] = [];
     for (let i = startIndex; i < texts.length; i++) {
       const raw = texts[i];
@@ -784,50 +923,59 @@ export const MainContent = () => {
       }
     }
     if (validTexts.length === 0) {
-      setIsPlayingAudio(false);
+      stopAudio();
       return;
     }
 
-    const v = voices.find(v => v.voiceURI === ttsSettings.voiceURI);
-
-    if (v?.isLocalEdge && v.localEdgeVoice) {
-      const chunks = splitTextChunksForLocalTts(validTexts);
-      if (chunks.length === 0) {
-        setIsPlayingAudio(false);
-        return;
-      }
-      setIsPlayingAudio(true);
-      playLocalEdgeTtsQueue(chunks, {
-        voice: v.localEdgeVoice,
-        rate: ttsSettings.rate,
-        pitch: ttsSettings.pitch,
-        volume: ttsSettings.volume,
-        onError: (msg) => {
-          showToast(msg, 'warn');
-          setIsPlayingAudio(false);
-        }
-      });
+    const chunks = splitTextChunksForLocalTts(validTexts);
+    if (chunks.length === 0) {
+      stopAudio();
       return;
     }
 
-    if (!window.speechSynthesis) {
-      setIsPlayingAudio(false);
-      return;
-    }
+    playChunksFromIndex(chunks, 0);
+  };
 
-    validTexts.forEach((text, idx) => {
-      const u = new SpeechSynthesisUtterance(text);
-      if (v?.nativeVoice) u.voice = v.nativeVoice;
-      u.rate = ttsSettings.rate;
-      u.volume = ttsSettings.volume;
-      u.pitch = ttsSettings.pitch;
-      if (idx === validTexts.length - 1) {
-        u.onend = () => setIsPlayingAudio(false);
-        u.onerror = () => setIsPlayingAudio(false);
-      }
-      window.speechSynthesis.speak(u);
-    });
-    setIsPlayingAudio(true);
+  const switchVoiceAndContinue = (nextSettings: TTSSettings) => {
+    const isSpeaking = isAnyAudioSpeaking() || isPlayingAudio;
+    const chunks = playbackChunksRef.current;
+    if (!isSpeaking || chunks.length === 0) return;
+
+    const currentIdx = playbackChunkIndexRef.current;
+    const progress = isLocalEdgeTtsPlaying()
+      ? getLocalEdgeTtsChunkProgress()
+      : nativeChunkCharRatioRef.current;
+    const resumeIdx = progress >= 0.75 && currentIdx + 1 < chunks.length
+      ? currentIdx + 1
+      : currentIdx;
+
+    playChunksFromIndex(chunks, resumeIdx, nextSettings);
+  };
+
+  // 設定パネル側からボイスが切り替えられた場合も再生中なら続きから切り替え
+  useEffect(() => {
+    if (
+      activePlaybackVoiceURIRef.current &&
+      activePlaybackVoiceURIRef.current !== ttsSettings.voiceURI &&
+      (isAnyAudioSpeaking() || isPlayingAudio) &&
+      playbackChunksRef.current.length > 0
+    ) {
+      switchVoiceAndContinue(ttsSettings);
+    }
+  }, [ttsSettings.voiceURI]);
+
+  const getToolbarVoiceLabel = (v: TtsVoiceOption): string => {
+    if (v.isLocalEdge) {
+      if (v.localEdgeVoice === 'ja-JP-KeitaNeural') return '啓太 (Local)';
+      return '七海 (Local)';
+    }
+    const lower = ((v.name || '') + ' ' + (v.voiceURI || '')).toLowerCase();
+    const raw = (v.name || '') + ' ' + (v.voiceURI || '');
+    if (lower.includes('nanami') || raw.includes('七海') || raw.includes('ななみ')) return '七海 (Edge)';
+    if (lower.includes('keita') || raw.includes('啓太') || raw.includes('けいた')) return '啓太 (Edge)';
+    if (lower.includes('haruka') || raw.includes('遥') || raw.includes('はるか')) return '遥';
+    if (lower.includes('ichiro') || raw.includes('一郎')) return '一郎';
+    return v.name;
   };
 
   const handleLinePlayOrStop = (texts: string[], startIndex: number) => {
@@ -1823,23 +1971,44 @@ export const MainContent = () => {
                       </div>
                     )}
 
-                    <button 
-                      id="play-audio-btn" 
-                      className={isPlayingAudio ? 'playing' : ''}
-                      style={{display:'inline-flex'}} 
-                      onClick={() => {
-                        const isSpeaking = isAnyAudioSpeaking() || isPlayingAudio;
-                        if (isSpeaking) {
-                          stopAudio();
-                        } else {
-                          const lines = displayContent ? displayContent.split('\n') : [];
-                          playFromIndex(lines, 0);
-                        }
-                      }}
-                      title={isPlayingAudio ? '読み上げ停止' : '音声読み上げ再生'}
-                    >
-                      {isPlayingAudio ? (lang === 'en' ? '■ STOP' : '■ 停止') : (lang === 'en' ? '▶ VOICE' : '▶ 音声再生')}
-                    </button>
+                    <div className="audio-toolbar-group" onClick={e => e.stopPropagation()}>
+                      <button 
+                        id="play-audio-btn" 
+                        className={isPlayingAudio ? 'playing' : ''}
+                        style={{display:'inline-flex'}} 
+                        onClick={() => {
+                          const isSpeaking = isAnyAudioSpeaking() || isPlayingAudio;
+                          if (isSpeaking) {
+                            stopAudio();
+                          } else {
+                            const lines = displayContent ? displayContent.split('\n') : [];
+                            playFromIndex(lines, 0);
+                          }
+                        }}
+                        title={isPlayingAudio ? '読み上げ停止' : '音声読み上げ再生'}
+                      >
+                        {isPlayingAudio ? (lang === 'en' ? '■ STOP' : '■ 停止') : (lang === 'en' ? '▶ VOICE' : '▶ 音声再生')}
+                      </button>
+
+                      {voices.length > 0 && (
+                        <select
+                          id="voice-quick-select"
+                          aria-label={lang === 'en' ? 'Select reading voice' : '読み上げボイスを選択'}
+                          title={lang === 'en' ? 'Switch reading voice (works during playback)' : '読み上げボイス切替（再生中もそのまま続きを読み上げ）'}
+                          value={ttsSettings.voiceURI}
+                          onChange={(e) => {
+                            const nextSettings = updateTtsSettings({ voiceURI: e.target.value });
+                            switchVoiceAndContinue(nextSettings);
+                          }}
+                        >
+                          {voices.map(v => (
+                            <option key={v.voiceURI} value={v.voiceURI}>
+                              {getToolbarVoiceLabel(v)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
                   </>
                 )}
               </div>

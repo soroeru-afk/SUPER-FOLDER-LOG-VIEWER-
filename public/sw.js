@@ -1,5 +1,5 @@
 // Service Worker for SUPER FOLDER LOG VIEWER +
-const CACHE_NAME = 'sf-log-viewer-v3.7.17';
+const CACHE_NAME = 'sf-log-viewer-v3.7.18';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -33,6 +33,10 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  // Do not intercept local Edge-TTS server or localhost requests
+  if (event.request.url.startsWith('http://127.0.0.1:') || event.request.url.startsWith('http://localhost:')) {
+    return;
+  }
   // Only handle GET requests and http/https schemes
   if (event.request.method !== 'GET' || !event.request.url.startsWith('http')) {
     return;

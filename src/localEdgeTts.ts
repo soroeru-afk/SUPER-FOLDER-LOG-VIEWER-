@@ -117,6 +117,8 @@ let activeSessionId = 0;
 let activeAbortController: AbortController | null = null;
 let activeSourceNode: AudioBufferSourceNode | null = null;
 let activeGainNode: GainNode | null = null;
+let activeChunkStartedAt: number | null = null;
+let activeChunkDuration = 0;
 let localPlaying = false;
 const stateListeners = new Set<(playing: boolean) => void>();
 
@@ -158,8 +160,16 @@ export function updateLocalEdgeTtsVolume(volume: number): void {
   }
 }
 
+export function getLocalEdgeTtsChunkProgress(): number {
+  if (!audioCtx || activeChunkStartedAt === null || activeChunkDuration <= 0) return 0;
+  const elapsed = Math.max(0, audioCtx.currentTime - activeChunkStartedAt);
+  return Math.min(1, elapsed / activeChunkDuration);
+}
+
 export function stopLocalEdgeTts(): void {
   activeSessionId += 1;
+  activeChunkStartedAt = null;
+  activeChunkDuration = 0;
 
   if (activeAbortController) {
     try {
@@ -202,6 +212,8 @@ export interface LocalEdgePlayOptions {
   rate: number;
   pitch: number;
   volume: number;
+  onChunkStart?: (chunkIndex: number) => void;
+  onComplete?: () => void;
   onError?: (message: string) => void;
 }
 
@@ -215,13 +227,13 @@ export async function playLocalEdgeTtsQueue(
   const sessionId = activeSessionId;
   const controller = new AbortController();
   activeAbortController = controller;
+  setLocalPlaying(true);
 
   const ctx = getAudioContext();
   if (ctx.state === 'suspended') {
     await ctx.resume();
   }
-
-  setLocalPlaying(true);
+  if (sessionId !== activeSessionId || controller.signal.aborted) return;
 
   const rateStr = formatEdgeTtsRate(options.rate);
   const pitchStr = formatEdgeTtsPitch(options.pitch);
@@ -259,6 +271,8 @@ export async function playLocalEdgeTtsQueue(
     for (let i = 0; i < chunks.length; i++) {
       if (sessionId !== activeSessionId || controller.signal.aborted) break;
 
+      options.onChunkStart?.(i);
+
       const currentPromise = nextBufferPromise!;
       // 先行プリフェッチ：現在のチャンクを待機・再生する裏で次のチャンクを先行取得
       if (i + 1 < chunks.length) {
@@ -288,6 +302,8 @@ export async function playLocalEdgeTtsQueue(
 
         activeSourceNode = source;
         activeGainNode = gainNode;
+        activeChunkStartedAt = ctx.currentTime;
+        activeChunkDuration = audioBuffer.duration;
 
         source.onended = () => {
           if (activeSourceNode === source) {
@@ -297,6 +313,8 @@ export async function playLocalEdgeTtsQueue(
               // ignore
             }
             activeSourceNode = null;
+            activeChunkStartedAt = null;
+            activeChunkDuration = 0;
           }
           if (activeGainNode === gainNode) {
             try {
@@ -312,6 +330,9 @@ export async function playLocalEdgeTtsQueue(
         source.start(0);
       });
     }
+    if (sessionId === activeSessionId && !controller.signal.aborted) {
+      options.onComplete?.();
+    }
   } catch (err: any) {
     if (err?.name !== 'AbortError' && sessionId === activeSessionId) {
       options.onError?.(
@@ -323,6 +344,8 @@ export async function playLocalEdgeTtsQueue(
       if (activeAbortController === controller) {
         activeAbortController = null;
       }
+      activeChunkStartedAt = null;
+      activeChunkDuration = 0;
       setLocalPlaying(false);
     }
   }

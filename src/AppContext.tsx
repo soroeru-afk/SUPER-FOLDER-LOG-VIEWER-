@@ -9,6 +9,15 @@ import { TtsVoiceOption, LOCAL_EDGE_VOICE_OPTIONS, LOCAL_NANAMI_URI, LOCAL_KEITA
 
 export type TtsVoiceKey = 'local_nanami' | 'local_keita' | 'ichiro' | 'haruka' | 'nanami' | 'keita';
 
+export const DEFAULT_TTS_VOICE_PRESETS: Record<TtsVoiceKey, { rate: number; pitch: number; volume: number }> = {
+  local_nanami: { rate: 1.25, pitch: 1.2, volume: 0.8 },
+  local_keita: { rate: 1.15, pitch: 0.5, volume: 1.0 },
+  ichiro: { rate: 2.0, pitch: 1.3, volume: 1.0 },
+  haruka: { rate: 1.6, pitch: 1.4, volume: 1.0 },
+  nanami: { rate: 1.2, pitch: 1.1, volume: 1.0 },
+  keita: { rate: 1.2, pitch: 0.5, volume: 1.0 }
+};
+
 export interface ToastMessage {
   id: string;
   message: string;
@@ -124,7 +133,8 @@ export interface AppState {
   speakerModeEnabled: boolean;
   setSpeakerMode: (val: boolean) => void;
   ttsSettings: TTSSettings;
-  updateTtsSettings: (updates: Partial<TTSSettings>) => void;
+  updateTtsSettings: (updates: Partial<TTSSettings>) => TTSSettings;
+  resetTtsVoiceSettings: (targetKey?: TtsVoiceKey) => void;
   voiceRates: Record<TtsVoiceKey, number>;
   voicePitches: Record<TtsVoiceKey, number>;
   voiceVolumes: Record<TtsVoiceKey, number>;
@@ -844,23 +854,34 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     return 'ichiro';
   };
 
-  // Nanami / Keita の初期プリセット（未適用時のみ1回反映し、以降はユーザーの保存値を優先）
-  const ensureNanamiKeitaPreset = () => {
+  // 各ボイスの初期プリセット（未適用時のみ1回反映し、以降はユーザーの保存値を優先）
+  const ensureDefaultTtsPresets = () => {
     if (!localStorage.getItem('lv_tts_nk_preset_v1')) {
-      localStorage.setItem('lv_ttsRate_nanami', '1.2');
-      localStorage.setItem('lv_ttsPitch_nanami', '1.1');
-      localStorage.setItem('lv_ttsRate_keita', '1.2');
-      localStorage.setItem('lv_ttsPitch_keita', '0.5');
+      localStorage.setItem('lv_ttsRate_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.rate.toString());
+      localStorage.setItem('lv_ttsPitch_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.pitch.toString());
+      localStorage.setItem('lv_ttsVolume_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.volume.toString());
+      localStorage.setItem('lv_ttsRate_keita', DEFAULT_TTS_VOICE_PRESETS.keita.rate.toString());
+      localStorage.setItem('lv_ttsPitch_keita', DEFAULT_TTS_VOICE_PRESETS.keita.pitch.toString());
+      localStorage.setItem('lv_ttsVolume_keita', DEFAULT_TTS_VOICE_PRESETS.keita.volume.toString());
       localStorage.setItem('lv_tts_nk_preset_v1', '1');
     }
     if (!localStorage.getItem('lv_tts_local_edge_preset_v1')) {
-      localStorage.setItem('lv_ttsRate_local_nanami', '1.25');
-      localStorage.setItem('lv_ttsPitch_local_nanami', '1.2');
-      localStorage.setItem('lv_ttsVolume_local_nanami', '0.8');
-      localStorage.setItem('lv_ttsRate_local_keita', '1.15');
-      localStorage.setItem('lv_ttsPitch_local_keita', '0.5');
-      localStorage.setItem('lv_ttsVolume_local_keita', '1.0');
+      localStorage.setItem('lv_ttsRate_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.rate.toString());
+      localStorage.setItem('lv_ttsPitch_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.pitch.toString());
+      localStorage.setItem('lv_ttsVolume_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.volume.toString());
+      localStorage.setItem('lv_ttsRate_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.rate.toString());
+      localStorage.setItem('lv_ttsPitch_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.pitch.toString());
+      localStorage.setItem('lv_ttsVolume_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.volume.toString());
       localStorage.setItem('lv_tts_local_edge_preset_v1', '1');
+    }
+    if (!localStorage.getItem('lv_tts_ih_preset_v1')) {
+      localStorage.setItem('lv_ttsRate_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.rate.toString());
+      localStorage.setItem('lv_ttsPitch_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.pitch.toString());
+      localStorage.setItem('lv_ttsVolume_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.volume.toString());
+      localStorage.setItem('lv_ttsRate_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.rate.toString());
+      localStorage.setItem('lv_ttsPitch_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.pitch.toString());
+      localStorage.setItem('lv_ttsVolume_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.volume.toString());
+      localStorage.setItem('lv_tts_ih_preset_v1', '1');
     }
   };
 
@@ -872,41 +893,38 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const [voiceRates, setVoiceRates] = useState<Record<TtsVoiceKey, number>>(() => {
-    ensureNanamiKeitaPreset();
-    const legacyRate = readSavedFloat('lv_ttsRate', 1.0);
+    ensureDefaultTtsPresets();
     return {
-      local_nanami: readSavedFloat('lv_ttsRate_local_nanami', 1.25),
-      local_keita: readSavedFloat('lv_ttsRate_local_keita', 1.15),
-      ichiro: readSavedFloat('lv_ttsRate_ichiro', legacyRate),
-      haruka: readSavedFloat('lv_ttsRate_haruka', legacyRate),
-      nanami: readSavedFloat('lv_ttsRate_nanami', 1.2),
-      keita: readSavedFloat('lv_ttsRate_keita', 1.2)
+      local_nanami: readSavedFloat('lv_ttsRate_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.rate),
+      local_keita: readSavedFloat('lv_ttsRate_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.rate),
+      ichiro: readSavedFloat('lv_ttsRate_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.rate),
+      haruka: readSavedFloat('lv_ttsRate_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.rate),
+      nanami: readSavedFloat('lv_ttsRate_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.rate),
+      keita: readSavedFloat('lv_ttsRate_keita', DEFAULT_TTS_VOICE_PRESETS.keita.rate)
     };
   });
 
   const [voicePitches, setVoicePitches] = useState<Record<TtsVoiceKey, number>>(() => {
-    ensureNanamiKeitaPreset();
-    const legacyPitch = readSavedFloat('lv_ttsPitch', 1.0);
+    ensureDefaultTtsPresets();
     return {
-      local_nanami: readSavedFloat('lv_ttsPitch_local_nanami', 1.2),
-      local_keita: readSavedFloat('lv_ttsPitch_local_keita', 0.5),
-      ichiro: readSavedFloat('lv_ttsPitch_ichiro', legacyPitch),
-      haruka: readSavedFloat('lv_ttsPitch_haruka', legacyPitch),
-      nanami: readSavedFloat('lv_ttsPitch_nanami', 1.1),
-      keita: readSavedFloat('lv_ttsPitch_keita', 0.5)
+      local_nanami: readSavedFloat('lv_ttsPitch_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.pitch),
+      local_keita: readSavedFloat('lv_ttsPitch_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.pitch),
+      ichiro: readSavedFloat('lv_ttsPitch_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.pitch),
+      haruka: readSavedFloat('lv_ttsPitch_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.pitch),
+      nanami: readSavedFloat('lv_ttsPitch_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.pitch),
+      keita: readSavedFloat('lv_ttsPitch_keita', DEFAULT_TTS_VOICE_PRESETS.keita.pitch)
     };
   });
 
   const [voiceVolumes, setVoiceVolumes] = useState<Record<TtsVoiceKey, number>>(() => {
-    ensureNanamiKeitaPreset();
-    const legacyVolume = readSavedFloat('lv_ttsVolume', 1.0);
+    ensureDefaultTtsPresets();
     return {
-      local_nanami: readSavedFloat('lv_ttsVolume_local_nanami', 0.8),
-      local_keita: readSavedFloat('lv_ttsVolume_local_keita', 1.0),
-      ichiro: readSavedFloat('lv_ttsVolume_ichiro', legacyVolume),
-      haruka: readSavedFloat('lv_ttsVolume_haruka', legacyVolume),
-      nanami: readSavedFloat('lv_ttsVolume_nanami', legacyVolume),
-      keita: readSavedFloat('lv_ttsVolume_keita', legacyVolume)
+      local_nanami: readSavedFloat('lv_ttsVolume_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.volume),
+      local_keita: readSavedFloat('lv_ttsVolume_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.volume),
+      ichiro: readSavedFloat('lv_ttsVolume_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.volume),
+      haruka: readSavedFloat('lv_ttsVolume_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.volume),
+      nanami: readSavedFloat('lv_ttsVolume_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.volume),
+      keita: readSavedFloat('lv_ttsVolume_keita', DEFAULT_TTS_VOICE_PRESETS.keita.volume)
     };
   });
 
@@ -918,35 +936,32 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   voiceVolumesRef.current = voiceVolumes;
 
   const [ttsSettings, setTtsSettings] = useState<TTSSettings>(() => {
-    ensureNanamiKeitaPreset();
+    ensureDefaultTtsPresets();
     const savedVoiceURI = localStorage.getItem('lv_ttsVoiceURI') || LOCAL_NANAMI_URI;
     const vKey = detectVoiceKey(savedVoiceURI);
-    const legacyRate = readSavedFloat('lv_ttsRate', 1.0);
-    const legacyPitch = readSavedFloat('lv_ttsPitch', 1.0);
-    const legacyVolume = readSavedFloat('lv_ttsVolume', 1.0);
     const rateMap: Record<TtsVoiceKey, number> = {
-      local_nanami: readSavedFloat('lv_ttsRate_local_nanami', 1.25),
-      local_keita: readSavedFloat('lv_ttsRate_local_keita', 1.15),
-      ichiro: readSavedFloat('lv_ttsRate_ichiro', legacyRate),
-      haruka: readSavedFloat('lv_ttsRate_haruka', legacyRate),
-      nanami: readSavedFloat('lv_ttsRate_nanami', 1.2),
-      keita: readSavedFloat('lv_ttsRate_keita', 1.2)
+      local_nanami: readSavedFloat('lv_ttsRate_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.rate),
+      local_keita: readSavedFloat('lv_ttsRate_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.rate),
+      ichiro: readSavedFloat('lv_ttsRate_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.rate),
+      haruka: readSavedFloat('lv_ttsRate_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.rate),
+      nanami: readSavedFloat('lv_ttsRate_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.rate),
+      keita: readSavedFloat('lv_ttsRate_keita', DEFAULT_TTS_VOICE_PRESETS.keita.rate)
     };
     const pitchMap: Record<TtsVoiceKey, number> = {
-      local_nanami: readSavedFloat('lv_ttsPitch_local_nanami', 1.2),
-      local_keita: readSavedFloat('lv_ttsPitch_local_keita', 0.5),
-      ichiro: readSavedFloat('lv_ttsPitch_ichiro', legacyPitch),
-      haruka: readSavedFloat('lv_ttsPitch_haruka', legacyPitch),
-      nanami: readSavedFloat('lv_ttsPitch_nanami', 1.1),
-      keita: readSavedFloat('lv_ttsPitch_keita', 0.5)
+      local_nanami: readSavedFloat('lv_ttsPitch_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.pitch),
+      local_keita: readSavedFloat('lv_ttsPitch_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.pitch),
+      ichiro: readSavedFloat('lv_ttsPitch_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.pitch),
+      haruka: readSavedFloat('lv_ttsPitch_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.pitch),
+      nanami: readSavedFloat('lv_ttsPitch_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.pitch),
+      keita: readSavedFloat('lv_ttsPitch_keita', DEFAULT_TTS_VOICE_PRESETS.keita.pitch)
     };
     const volumeMap: Record<TtsVoiceKey, number> = {
-      local_nanami: readSavedFloat('lv_ttsVolume_local_nanami', 0.8),
-      local_keita: readSavedFloat('lv_ttsVolume_local_keita', 1.0),
-      ichiro: readSavedFloat('lv_ttsVolume_ichiro', legacyVolume),
-      haruka: readSavedFloat('lv_ttsVolume_haruka', legacyVolume),
-      nanami: readSavedFloat('lv_ttsVolume_nanami', legacyVolume),
-      keita: readSavedFloat('lv_ttsVolume_keita', legacyVolume)
+      local_nanami: readSavedFloat('lv_ttsVolume_local_nanami', DEFAULT_TTS_VOICE_PRESETS.local_nanami.volume),
+      local_keita: readSavedFloat('lv_ttsVolume_local_keita', DEFAULT_TTS_VOICE_PRESETS.local_keita.volume),
+      ichiro: readSavedFloat('lv_ttsVolume_ichiro', DEFAULT_TTS_VOICE_PRESETS.ichiro.volume),
+      haruka: readSavedFloat('lv_ttsVolume_haruka', DEFAULT_TTS_VOICE_PRESETS.haruka.volume),
+      nanami: readSavedFloat('lv_ttsVolume_nanami', DEFAULT_TTS_VOICE_PRESETS.nanami.volume),
+      keita: readSavedFloat('lv_ttsVolume_keita', DEFAULT_TTS_VOICE_PRESETS.keita.volume)
     };
 
     return {
@@ -1133,6 +1148,54 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     localStorage.setItem('lv_ttsVolume', next.volume.toString());
     localStorage.setItem('lv_ttsPitch', next.pitch.toString());
     localStorage.setItem('lv_ttsVoiceURI', next.voiceURI);
+    return next;
+  };
+
+  const resetTtsVoiceSettings = (targetKey?: TtsVoiceKey) => {
+    const keysToReset: TtsVoiceKey[] = targetKey
+      ? [targetKey]
+      : (Object.keys(DEFAULT_TTS_VOICE_PRESETS) as TtsVoiceKey[]);
+
+    const nextRates = { ...voiceRatesRef.current };
+    const nextPitches = { ...voicePitchesRef.current };
+    const nextVolumes = { ...voiceVolumesRef.current };
+
+    keysToReset.forEach((k) => {
+      const preset = DEFAULT_TTS_VOICE_PRESETS[k];
+      nextRates[k] = preset.rate;
+      nextPitches[k] = preset.pitch;
+      nextVolumes[k] = preset.volume;
+      localStorage.setItem(`lv_ttsRate_${k}`, preset.rate.toString());
+      localStorage.setItem(`lv_ttsPitch_${k}`, preset.pitch.toString());
+      localStorage.setItem(`lv_ttsVolume_${k}`, preset.volume.toString());
+    });
+
+    voiceRatesRef.current = nextRates;
+    voicePitchesRef.current = nextPitches;
+    voiceVolumesRef.current = nextVolumes;
+    setVoiceRates(nextRates);
+    setVoicePitches(nextPitches);
+    setVoiceVolumes(nextVolumes);
+
+    const prev = ttsSettingsRef.current;
+    const currentVoice = voicesRef.current.find(v => v.voiceURI === prev.voiceURI);
+    const currentKey = detectVoiceKey((currentVoice ? currentVoice.name : '') + ' ' + prev.voiceURI);
+
+    if (!targetKey || targetKey === currentKey) {
+      const preset = DEFAULT_TTS_VOICE_PRESETS[currentKey];
+      const nextSettings: TTSSettings = {
+        ...prev,
+        rate: preset.rate,
+        pitch: preset.pitch,
+        volume: preset.volume
+      };
+      ttsSettingsRef.current = nextSettings;
+      setTtsSettings(nextSettings);
+      localStorage.setItem('lv_ttsRate', preset.rate.toString());
+      localStorage.setItem('lv_ttsPitch', preset.pitch.toString());
+      localStorage.setItem('lv_ttsVolume', preset.volume.toString());
+      updateLocalEdgeTtsVolume(preset.volume);
+    }
   };
 
   const [lang, setLangState] = useState<Language>(() => (localStorage.getItem('lv_lang') as Language) || 'ja');
@@ -3787,7 +3850,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       renameCurrentFile, renameFolder, deleteFolder, moveFolder, isMoveFolderModalOpen, movingFolderPath, movingFolderPaths, openMoveFolderDialog, closeMoveFolderDialog, execBulkMoveFolders, execBulkDeleteFolders, createNewFolder, createNewFile, importExistingFiles, lang, setLang, t, speakerModeEnabled, setSpeakerMode,
       isNewFolderModalOpen, newFolderInitialParentPath, openNewFolderDialog, closeNewFolderDialog,
       isNewFileModalOpen, newFileInitialCategory, openNewFileDialog, closeNewFileDialog, createAndOpenFile,
-      ttsSettings, updateTtsSettings, voiceRates, voicePitches, voiceVolumes, voices, writingMode, setWritingMode,
+      ttsSettings, updateTtsSettings, resetTtsVoiceSettings, voiceRates, voicePitches, voiceVolumes, voices, writingMode, setWritingMode,
       currentTheme, setTheme, cycleTheme,
       paperMode, paperColor, setPaperColor, setPaperMode, togglePaperMode, loadPaperForTheme,
       mainBgWhite, setMainBgWhite, toggleMainBgWhite,
