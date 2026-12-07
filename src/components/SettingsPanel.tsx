@@ -1249,8 +1249,12 @@ export const SettingsPanel = () => {
                 className="tool-btn"
                 style={{ flex: 1, justifyContent: 'center', background: 'rgba(59,130,246,0.1)', color: '#60A5FA', border: '1px solid rgba(59,130,246,0.3)' }}
                 onClick={() => {
-                  if (window.speechSynthesis) window.speechSynthesis.cancel();
+                  if (window.speechSynthesis) {
+                    window.speechSynthesis.cancel();
+                    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+                  }
                   stopLocalEdgeTts();
+                  window.dispatchEvent(new CustomEvent('ttsStoppedExternally'));
                   const testText = `${currentMeta.name}の音声テストです。設定速度で読み上げています。`;
                   if (currentVoice?.isLocalEdge && currentVoice.localEdgeVoice) {
                     playLocalEdgeTtsQueue([testText], {
@@ -1278,8 +1282,12 @@ export const SettingsPanel = () => {
                 className="tool-btn"
                 style={{ flex: 1, justifyContent: 'center', background: 'rgba(255,255,255,0.05)', color: 'var(--panel-muted)', border: '1px solid var(--panel-item-border)' }}
                 onClick={() => {
-                  if (window.speechSynthesis) window.speechSynthesis.cancel();
+                  if (window.speechSynthesis) {
+                    window.speechSynthesis.cancel();
+                    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+                  }
                   stopLocalEdgeTts();
+                  window.dispatchEvent(new CustomEvent('ttsStoppedExternally'));
                 }}
               >
                 ■ 停止

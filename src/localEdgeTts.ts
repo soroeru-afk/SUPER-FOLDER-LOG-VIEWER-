@@ -120,7 +120,10 @@ let activeGainNode: GainNode | null = null;
 let activeChunkStartedAt: number | null = null;
 let activeChunkDuration = 0;
 let localPlaying = false;
+let localPaused = false;
+let pauseWaitResolvers: Array<() => void> = [];
 const stateListeners = new Set<(playing: boolean) => void>();
+const pauseListeners = new Set<(paused: boolean) => void>();
 
 function getAudioContext(): AudioContext {
   if (!audioCtx) {
@@ -142,8 +145,42 @@ function setLocalPlaying(val: boolean) {
   });
 }
 
+function setLocalPaused(val: boolean) {
+  if (localPaused === val) return;
+  localPaused = val;
+  if (!val && pauseWaitResolvers.length > 0) {
+    const resolvers = pauseWaitResolvers;
+    pauseWaitResolvers = [];
+    resolvers.forEach(fn => fn());
+  }
+  pauseListeners.forEach(fn => {
+    try {
+      fn(val);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+async function waitWhileLocalPaused(sessionId: number, signal: AbortSignal): Promise<void> {
+  if (!localPaused || sessionId !== activeSessionId || signal.aborted) return;
+  await new Promise<void>((resolve) => {
+    const done = () => resolve();
+    pauseWaitResolvers.push(done);
+    const onAbort = () => {
+      pauseWaitResolvers = pauseWaitResolvers.filter(fn => fn !== done);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export function isLocalEdgeTtsPlaying(): boolean {
   return localPlaying;
+}
+
+export function isLocalEdgeTtsPaused(): boolean {
+  return localPlaying && localPaused;
 }
 
 export function subscribeLocalEdgeTtsState(listener: (playing: boolean) => void): () => void {
@@ -151,6 +188,42 @@ export function subscribeLocalEdgeTtsState(listener: (playing: boolean) => void)
   return () => {
     stateListeners.delete(listener);
   };
+}
+
+export function subscribeLocalEdgeTtsPauseState(listener: (paused: boolean) => void): () => void {
+  pauseListeners.add(listener);
+  return () => {
+    pauseListeners.delete(listener);
+  };
+}
+
+export async function pauseLocalEdgeTts(): Promise<boolean> {
+  if (!localPlaying || localPaused) return false;
+  setLocalPaused(true);
+  if (audioCtx && audioCtx.state === 'running') {
+    try {
+      await audioCtx.suspend();
+      if ((!localPlaying || !localPaused) && audioCtx && (audioCtx.state as AudioContextState) === 'suspended') {
+        await audioCtx.resume();
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return true;
+}
+
+export async function resumeLocalEdgeTts(): Promise<boolean> {
+  if (!localPlaying || !localPaused) return false;
+  if (audioCtx && audioCtx.state === 'suspended') {
+    try {
+      await audioCtx.resume();
+    } catch {
+      // ignore
+    }
+  }
+  setLocalPaused(false);
+  return true;
 }
 
 export function updateLocalEdgeTtsVolume(volume: number): void {
@@ -170,6 +243,7 @@ export function stopLocalEdgeTts(): void {
   activeSessionId += 1;
   activeChunkStartedAt = null;
   activeChunkDuration = 0;
+  setLocalPaused(false);
 
   if (activeAbortController) {
     try {
@@ -271,6 +345,11 @@ export async function playLocalEdgeTtsQueue(
     for (let i = 0; i < chunks.length; i++) {
       if (sessionId !== activeSessionId || controller.signal.aborted) break;
 
+      if (localPaused) {
+        await waitWhileLocalPaused(sessionId, controller.signal);
+        if (sessionId !== activeSessionId || controller.signal.aborted) break;
+      }
+
       options.onChunkStart?.(i);
 
       const currentPromise = nextBufferPromise!;
@@ -285,6 +364,11 @@ export async function playLocalEdgeTtsQueue(
 
       const audioBuffer = await currentPromise;
       if (sessionId !== activeSessionId || controller.signal.aborted) break;
+
+      if (localPaused) {
+        await waitWhileLocalPaused(sessionId, controller.signal);
+        if (sessionId !== activeSessionId || controller.signal.aborted) break;
+      }
 
       await new Promise<void>((resolve) => {
         if (sessionId !== activeSessionId || controller.signal.aborted) {
@@ -346,6 +430,7 @@ export async function playLocalEdgeTtsQueue(
       }
       activeChunkStartedAt = null;
       activeChunkDuration = 0;
+      setLocalPaused(false);
       setLocalPlaying(false);
     }
   }

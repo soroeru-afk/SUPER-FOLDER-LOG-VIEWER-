@@ -1556,6 +1556,32 @@ html[data-sidebar-pos="right"] #settings-panel,
   color: #EF4444;
   background: rgba(239, 68, 68, 0.08);
 }
+#pause-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  height: 26px;
+  box-sizing: border-box;
+  border-radius: 0px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  border: 1px solid var(--btn-border);
+  transition: all 0.12s;
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  font-family: var(--font-body);
+  white-space: nowrap;
+  line-height: 1;
+}
+#pause-audio-btn:hover { background: var(--btn-hover); }
+#pause-audio-btn.paused {
+  border-color: var(--sb-accent, #3B82F6);
+  color: var(--sb-accent, #3B82F6);
+  background: rgba(59, 130, 246, 0.08);
+}
 #voice-quick-select {
   height: 26px;
   box-sizing: border-box;

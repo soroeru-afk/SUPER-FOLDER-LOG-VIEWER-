@@ -13,9 +13,13 @@ import {
   TtsVoiceOption,
   playLocalEdgeTtsQueue,
   stopLocalEdgeTts,
+  pauseLocalEdgeTts,
+  resumeLocalEdgeTts,
   isLocalEdgeTtsPlaying,
+  isLocalEdgeTtsPaused,
   getLocalEdgeTtsChunkProgress,
   subscribeLocalEdgeTtsState,
+  subscribeLocalEdgeTtsPauseState,
   splitTextChunksForLocalTts
 } from '../localEdgeTts';
 
@@ -737,24 +741,21 @@ export const MainContent = () => {
   const nativeChunkCharRatioRef = useRef<number>(0);
   const nativeRestartTimerRef = useRef<number | null>(null);
   const activePlaybackVoiceURIRef = useRef<string>('');
+  const isPausedAudioRef = useRef<boolean>(false);
+  const pausedNativeChunkIndexRef = useRef<number | null>(null);
+  const spaceHandledOnKeydownRef = useRef<boolean>(false);
 
   const isAnyAudioSpeaking = () =>
     Boolean(
-      (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) ||
+      (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending || window.speechSynthesis.paused)) ||
       isLocalEdgeTtsPlaying() ||
-      nativeRestartTimerRef.current !== null
+      nativeRestartTimerRef.current !== null ||
+      pausedNativeChunkIndexRef.current !== null ||
+      (isPausedAudioRef.current && playbackChunksRef.current.length > 0)
     );
 
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  useEffect(() => {
-    const syncPlaying = () => setIsPlayingAudio(isAnyAudioSpeaking());
-    const unsubLocal = subscribeLocalEdgeTtsState(syncPlaying);
-    const handleInterval = setInterval(syncPlaying, 200);
-    return () => {
-      unsubLocal();
-      clearInterval(handleInterval);
-    };
-  }, []);
+  const [isPausedAudio, setIsPausedAudio] = useState(false);
 
   const clearNativeRestartTimer = () => {
     if (nativeRestartTimerRef.current !== null) {
@@ -763,10 +764,55 @@ export const MainContent = () => {
     }
   };
 
+  useEffect(() => {
+    const syncPlaying = () => {
+      const speaking = isAnyAudioSpeaking();
+      setIsPlayingAudio(speaking);
+      const localPausedNow = isLocalEdgeTtsPaused();
+      const nativePausedNow = Boolean(window.speechSynthesis?.paused);
+      const paused = localPausedNow || nativePausedNow || (isPausedAudioRef.current && speaking);
+      if (!speaking && isPausedAudioRef.current) {
+        isPausedAudioRef.current = false;
+        pausedNativeChunkIndexRef.current = null;
+      }
+      setIsPausedAudio(paused);
+    };
+    const unsubLocal = subscribeLocalEdgeTtsState(syncPlaying);
+    const unsubLocalPause = subscribeLocalEdgeTtsPauseState(syncPlaying);
+    const handleExternalStop = () => {
+      nativeSessionIdRef.current += 1;
+      clearNativeRestartTimer();
+      isPausedAudioRef.current = false;
+      pausedNativeChunkIndexRef.current = null;
+      setIsPausedAudio(false);
+      playbackChunksRef.current = [];
+      playbackChunkIndexRef.current = 0;
+      nativeChunkCharRatioRef.current = 0;
+      activePlaybackVoiceURIRef.current = '';
+      setIsPlayingAudio(false);
+    };
+    window.addEventListener('ttsStoppedExternally', handleExternalStop);
+    const handleInterval = setInterval(syncPlaying, 200);
+    return () => {
+      unsubLocal();
+      unsubLocalPause();
+      window.removeEventListener('ttsStoppedExternally', handleExternalStop);
+      clearInterval(handleInterval);
+    };
+  }, []);
+
   const stopAudio = () => {
     nativeSessionIdRef.current += 1;
     clearNativeRestartTimer();
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    isPausedAudioRef.current = false;
+    pausedNativeChunkIndexRef.current = null;
+    setIsPausedAudio(false);
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+    }
     stopLocalEdgeTts();
     playbackChunksRef.current = [];
     playbackChunkIndexRef.current = 0;
@@ -796,11 +842,19 @@ export const MainContent = () => {
     settingsOverride?: TTSSettings
   ) => {
     const wasNativeSpeaking = Boolean(
-      window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+      window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending || window.speechSynthesis.paused)
     );
     nativeSessionIdRef.current += 1;
     clearNativeRestartTimer();
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    isPausedAudioRef.current = false;
+    pausedNativeChunkIndexRef.current = null;
+    setIsPausedAudio(false);
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+    }
     stopLocalEdgeTts();
 
     if (chunks.length === 0 || startIndex >= chunks.length) {
@@ -858,11 +912,18 @@ export const MainContent = () => {
     const mySessionId = nativeSessionIdRef.current;
     const speakStep = (idx: number) => {
       if (nativeSessionIdRef.current !== mySessionId) return;
+      if (isPausedAudioRef.current) {
+        pausedNativeChunkIndexRef.current = idx;
+        return;
+      }
       if (idx >= chunks.length) {
         playbackChunksRef.current = [];
         playbackChunkIndexRef.current = 0;
         nativeChunkCharRatioRef.current = 0;
         activePlaybackVoiceURIRef.current = '';
+        isPausedAudioRef.current = false;
+        pausedNativeChunkIndexRef.current = null;
+        setIsPausedAudio(false);
         setIsPlayingAudio(false);
         return;
       }
@@ -893,6 +954,9 @@ export const MainContent = () => {
         playbackChunkIndexRef.current = 0;
         nativeChunkCharRatioRef.current = 0;
         activePlaybackVoiceURIRef.current = '';
+        isPausedAudioRef.current = false;
+        pausedNativeChunkIndexRef.current = null;
+        setIsPausedAudio(false);
         setIsPlayingAudio(false);
       };
 
@@ -910,6 +974,138 @@ export const MainContent = () => {
       speakStep(startIndex);
     }
   };
+
+  const pauseAudio = () => {
+    if (isPausedAudioRef.current || isLocalEdgeTtsPaused() || window.speechSynthesis?.paused) return;
+
+    if (isLocalEdgeTtsPlaying()) {
+      isPausedAudioRef.current = true;
+      setIsPausedAudio(true);
+      void pauseLocalEdgeTts();
+      return;
+    }
+
+    const hasNativeActive = Boolean(
+      (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) ||
+      nativeRestartTimerRef.current !== null
+    );
+    if (!hasNativeActive) return;
+
+    isPausedAudioRef.current = true;
+    setIsPausedAudio(true);
+
+    if (nativeRestartTimerRef.current !== null) {
+      clearNativeRestartTimer();
+      pausedNativeChunkIndexRef.current = playbackChunkIndexRef.current;
+      return;
+    }
+
+    if (window.speechSynthesis) {
+      window.speechSynthesis.pause();
+    }
+  };
+
+  const resumeAudio = () => {
+    if (!isPausedAudioRef.current && !isLocalEdgeTtsPaused() && !window.speechSynthesis?.paused) return;
+
+    isPausedAudioRef.current = false;
+    setIsPausedAudio(false);
+
+    if (isLocalEdgeTtsPlaying() || isLocalEdgeTtsPaused()) {
+      void resumeLocalEdgeTts();
+      return;
+    }
+
+    if (pausedNativeChunkIndexRef.current !== null) {
+      const resumeIdx = pausedNativeChunkIndexRef.current;
+      pausedNativeChunkIndexRef.current = null;
+      if (playbackChunksRef.current.length > 0) {
+        playChunksFromIndex(playbackChunksRef.current, resumeIdx);
+      } else {
+        setIsPlayingAudio(false);
+      }
+      return;
+    }
+
+    if (window.speechSynthesis) {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      } else if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending && playbackChunksRef.current.length > 0) {
+        playChunksFromIndex(playbackChunksRef.current, playbackChunkIndexRef.current);
+      }
+    }
+  };
+
+  const togglePauseAudio = () => {
+    if (isPausedAudioRef.current || isLocalEdgeTtsPaused() || window.speechSynthesis?.paused) {
+      resumeAudio();
+    } else if (isAnyAudioSpeaking() || isPlayingAudio) {
+      pauseAudio();
+    }
+  };
+
+  const togglePauseAudioRef = useRef(togglePauseAudio);
+  togglePauseAudioRef.current = togglePauseAudio;
+  const isAnyAudioSpeakingRef = useRef(isAnyAudioSpeaking);
+  isAnyAudioSpeakingRef.current = isAnyAudioSpeaking;
+  const isPlayingAudioRef = useRef(isPlayingAudio);
+  isPlayingAudioRef.current = isPlayingAudio;
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
+
+  useEffect(() => {
+    const isSpaceKey = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
+    const isEditableElement = (el: Element | null): boolean => {
+      if (!el || !(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (el.isContentEditable) return true;
+      return Boolean(el.closest('[contenteditable="true"]'));
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isSpaceKey(e)) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+
+      const target = e.target as Element | null;
+      const activeEl = document.activeElement;
+      if (isEditableElement(target) || isEditableElement(activeEl)) return;
+      if (isEditingRef.current) return;
+
+      const audioActive =
+        isAnyAudioSpeakingRef.current() ||
+        isPlayingAudioRef.current ||
+        isPausedAudioRef.current ||
+        isLocalEdgeTtsPaused() ||
+        Boolean(window.speechSynthesis?.paused);
+
+      if (!audioActive) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      spaceHandledOnKeydownRef.current = true;
+      if (!e.repeat) {
+        togglePauseAudioRef.current();
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (!isSpaceKey(e)) return;
+      if (spaceHandledOnKeydownRef.current) {
+        spaceHandledOnKeydownRef.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    window.addEventListener('keyup', handleKeyUp, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+      window.removeEventListener('keyup', handleKeyUp, { capture: true });
+    };
+  }, []);
 
   const playFromIndex = (texts: string[], startIndex: number) => {
     const validTexts: string[] = [];
@@ -1972,6 +2168,32 @@ export const MainContent = () => {
                     )}
 
                     <div className="audio-toolbar-group" onClick={e => e.stopPropagation()}>
+                      {(isPlayingAudio || isPausedAudio) && (
+                        <button
+                          id="pause-audio-btn"
+                          className={isPausedAudio ? 'paused' : ''}
+                          style={{ display: 'inline-flex' }}
+                          onClick={() => togglePauseAudio()}
+                          title={
+                            isPausedAudio
+                              ? (lang === 'en' ? 'Resume reading (Space)' : '読み上げ再開 (Space)')
+                              : (lang === 'en' ? 'Pause reading (Space)' : '一時停止 (Space)')
+                          }
+                        >
+                          {isPausedAudio ? (
+                            lang === 'en' ? '▶ RESUME' : '▶ 再開'
+                          ) : (
+                            <>
+                              <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
+                                <rect x="1.5" y="1.5" width="2.5" height="7" fill="currentColor" />
+                                <rect x="6" y="1.5" width="2.5" height="7" fill="currentColor" />
+                              </svg>
+                              {lang === 'en' ? 'PAUSE' : '一時停止'}
+                            </>
+                          )}
+                        </button>
+                      )}
+
                       <button 
                         id="play-audio-btn" 
                         className={isPlayingAudio ? 'playing' : ''}
