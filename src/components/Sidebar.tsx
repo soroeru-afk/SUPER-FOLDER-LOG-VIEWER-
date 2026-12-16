@@ -204,7 +204,7 @@ export const Sidebar = () => {
             toggleFileSelection(f);
           } else {
             selectFile(f);
-            openMovePanel(e, 'single'); // actually triggers the move panel for single item in app layout context
+            openMovePanel(e, 'single', 'shortcut'); // actually triggers the move panel for single item in app layout context
           }
         }}
         draggable
@@ -1104,7 +1104,7 @@ export const Sidebar = () => {
             </div>
 
             <button id="bulk-delete-btn" onClick={bulkDeleteFiles}>{t.sidebar.bulkDelete}</button>
-            <button id="bulk-move-btn" onClick={e => openMovePanel(e, 'bulk')}>{t.sidebar.bulkMove}</button>
+            <button id="bulk-move-btn" onClick={e => openMovePanel(e, 'bulk', 'shortcut')}>{t.sidebar.bulkMove}</button>
           </div>
         </div>
       )}
