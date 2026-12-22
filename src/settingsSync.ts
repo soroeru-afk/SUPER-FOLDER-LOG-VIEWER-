@@ -12,12 +12,14 @@ export function applySettingsToDOM() {
   const hs = parseInt(localStorage.getItem('lv_headingSize') || '48');
   const sp = localStorage.getItem('lv_pagePad') || '56';
   const cds = localStorage.getItem('lv_cardDigestSize') || '13';
+  const dts = localStorage.getItem('lv_dirTextSize') || String(parseInt(cds, 10) + 1);
 
   document.documentElement.style.setProperty('--text-font-size', fs + 'px');
   document.documentElement.style.setProperty('--text-font-weight', fw);
   document.documentElement.style.setProperty('--text-line-height', lh);
   document.documentElement.style.setProperty('--text-letter-spacing', ls + 'px');
   document.documentElement.style.setProperty('--card-digest-size', cds + 'px');
+  document.documentElement.style.setProperty('--dir-text-size', dts + 'px');
   
   document.documentElement.style.setProperty('--card-padding-v', cp + 'px');
   document.documentElement.style.setProperty('--card-padding-h', Math.round(parseInt(cp) * 1.15) + 'px');

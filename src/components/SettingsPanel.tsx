@@ -4,6 +4,8 @@ import { THEMES, FONT_MAP, applyThemeStyle, getFolderColorForTheme, setFolderCol
 import { applySettingsToDOM } from '../settingsSync';
 import { loadFolderVisualSettings, saveFolderVisualSettings, FolderVisualSettings, FolderCoverStyle, FolderCoverLayout, FolderCoverPosition, parsePositionPercent, getCategoryTheme } from '../folderVisuals';
 import { FILE_MARK_DEFS, DEFAULT_MARK_COLORS, FileMarkIcon } from '../fileMarks';
+import { downloadFileBlob } from '../utils';
+import { SYNC_FILENAME } from '../syncData';
 import {
   TtsVoiceOption,
   checkLocalEdgeTtsHealth,
@@ -20,12 +22,16 @@ export const SettingsPanel = () => {
     paperColor, setPaperColor, loadPaperForTheme, sidebarPosition, setSidebarPosition,
     showThumbnails, setShowThumbnails,
     dirHandle, fileShortcuts, exportShortcutsJson, importShortcuts, syncShortcutsToFolder, showToast,
+    customFolderOrders, customFileOrders, fileMarks, exportOrdersAndMarksJson, importOrdersAndMarks, syncOrdersAndMarksToFolder,
     markColors, setMarkColor, resetMarkColors, setAllMarkColorsMono
   } = useAppContext();
   const [tab, setTab] = useState<'text' | 'layout' | 'theme' | 'folder' | 'audio'>('text');
   const panelRef = useRef<HTMLDivElement>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importJsonText, setImportJsonText] = useState('');
+  const [isSyncImportModalOpen, setIsSyncImportModalOpen] = useState(false);
+  const [syncImportJsonText, setSyncImportJsonText] = useState('');
+  const syncImportFileInputRef = useRef<HTMLInputElement>(null);
   const [localTtsHealth, setLocalTtsHealth] = useState<{ checking: boolean; ok?: boolean; message?: string }>({ checking: false });
 
   const runLocalTtsHealthCheck = async () => {
@@ -58,7 +64,7 @@ export const SettingsPanel = () => {
     fontSize: '15', fontWeight: '400', lineHeight: '1.8', letterSpacing: '0',
     sbTitleSize: '13', sbCatSize: '10', headingSize: '48', sbWidth: '280', contentWidth: '900', vertCardHeight: '600',
     cardPadding: '24', cardRadius: '0', msgGap: '16', pagePad: '56',
-    cardDigestSize: '13',
+    cardDigestSize: '13', dirTextSize: '14',
     theme: 'mono', font: 'meiryo', folderColor: '#FBBF24',
     mainBgWhite: false
   });
@@ -82,6 +88,7 @@ export const SettingsPanel = () => {
         msgGap: localStorage.getItem('lv_msgGap') || '16',
         pagePad: localStorage.getItem('lv_pagePad') || '56',
         cardDigestSize: localStorage.getItem('lv_cardDigestSize') || '13',
+        dirTextSize: localStorage.getItem('lv_dirTextSize') || String(parseInt(localStorage.getItem('lv_cardDigestSize') || '13', 10) + 1),
         theme: currentTheme,
         font: localStorage.getItem('lv_font') || 'meiryo',
         folderColor: getFolderColorForTheme(currentTheme),
@@ -261,6 +268,21 @@ export const SettingsPanel = () => {
                 step="1" 
                 value={vals.cardDigestSize} 
                 onChange={e => updateSetting('cardDigestSize', e.target.value)} 
+              />
+            </div>
+            <div className="setting-row">
+              <div className="setting-label">
+                {lang === 'en' ? 'Directory Text Size' : 'ディレクトリー文字サイズ'}{' '}
+                <span id="dir-text-size-val">{vals.dirTextSize}px</span>
+              </div>
+              <input 
+                className="setting-slider" 
+                type="range" 
+                min="11" 
+                max="22" 
+                step="1" 
+                value={vals.dirTextSize} 
+                onChange={e => updateSetting('dirTextSize', e.target.value)} 
               />
             </div>
           </div>
@@ -1202,6 +1224,187 @@ export const SettingsPanel = () => {
                 </div>
               </div>
             </div>
+
+            {/* 並び順・マークデータの同期・バックアップ管理 */}
+            <div className="setting-row" style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--panel-item-border)' }}>
+              <div className="setting-label" style={{ marginBottom: '4px', fontWeight: 700 }}>
+                {lang === 'en' ? 'ORDERS & MARKS DATA SYNC' : '並び順・マークデータの同期・バックアップ'}
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--panel-muted)', opacity: 0.85, lineHeight: 1.5, marginBottom: '10px' }}>
+                {lang === 'en'
+                  ? `Custom folder/file orders and file marks automatically sync via ${SYNC_FILENAME} in the root folder with additive overlay merge across PCs. You can also export/import JSON backups.`
+                  : `カテゴリー・ファイルのカスタム並び順とマークデータです。Google Drive直下の ${SYNC_FILENAME} と自動同期し、別PCで未登録の項目は上乗せ統合されます。JSONファイル保存やコピー＆ペーストでも移行できます。`}
+              </div>
+
+              <div style={{
+                padding: '8px 12px',
+                background: 'var(--panel-item-bg)',
+                border: '1px solid var(--panel-item-border)',
+                marginBottom: '10px',
+                fontSize: '11px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>{lang === 'en' ? 'Folder Orders:' : 'カテゴリー並び順:'}</span>
+                  <span style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: '12px' }}>
+                    {Object.keys(customFolderOrders).length} 件
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>{lang === 'en' ? 'File Orders:' : 'ファイル並び順:'}</span>
+                  <span style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: '12px' }}>
+                    {Object.keys(customFileOrders).length} 件
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>{lang === 'en' ? 'File Marks:' : 'ファイルマーク:'}</span>
+                  <span style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: '12px' }}>
+                    {Object.keys(fileMarks).length} 件
+                  </span>
+                </div>
+              </div>
+
+              <input
+                ref={syncImportFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    setSyncImportJsonText(text);
+                    setIsSyncImportModalOpen(true);
+                  } catch (err: any) {
+                    showToast(err?.message || 'ファイルの読み込みに失敗しました', 'warn');
+                  }
+                }}
+              />
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await syncOrdersAndMarksToFolder();
+                  }}
+                  disabled={!dirHandle}
+                  style={{
+                    padding: '8px 12px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    border: '1px solid var(--sb-accent, #3b82f6)',
+                    background: dirHandle ? 'rgba(59, 130, 246, 0.12)' : 'transparent',
+                    color: dirHandle ? 'var(--sb-accent, #3b82f6)' : 'var(--panel-muted)',
+                    cursor: dirHandle ? 'pointer' : 'not-allowed',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    opacity: dirHandle ? 1 : 0.5,
+                    borderRadius: '0px'
+                  }}
+                  title={lang === 'en' ? `Write current orders and marks to ${SYNC_FILENAME} in root folder` : `現在開いているフォルダー直下の ${SYNC_FILENAME} へ強制書き込み保存`}
+                >
+                  <span>💾</span>
+                  <span>{lang === 'en' ? `Sync to Root Folder (${SYNC_FILENAME})` : `フォルダー直下の ${SYNC_FILENAME} へ書き込み同期`}</span>
+                </button>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const json = exportOrdersAndMarksJson();
+                      const d = new Date();
+                      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+                      downloadFileBlob(new Blob([json], { type: 'application/json' }), `logviewer_sync_${stamp}.json`);
+                      showToast(lang === 'en' ? '✓ Exported sync JSON file' : '✓ 並び順・マークデータをJSONファイルに保存しました', 'success');
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '7px 10px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      border: '1px solid var(--panel-item-border)',
+                      background: 'var(--panel-item-bg)',
+                      color: 'var(--panel-text)',
+                      cursor: 'pointer',
+                      borderRadius: '0px'
+                    }}
+                  >
+                    📤 {lang === 'en' ? 'Export File' : 'JSON書き出し'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      syncImportFileInputRef.current?.click();
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '7px 10px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      border: '1px solid var(--panel-item-border)',
+                      background: 'var(--panel-item-bg)',
+                      color: 'var(--panel-text)',
+                      cursor: 'pointer',
+                      borderRadius: '0px'
+                    }}
+                  >
+                    📂 {lang === 'en' ? 'Import File' : 'JSON読み込み'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const json = exportOrdersAndMarksJson();
+                      navigator.clipboard.writeText(json);
+                      showToast(lang === 'en' ? '✓ Sync JSON copied to clipboard' : '✓ 並び順・マークデータをクリップボードにコピーしました', 'success');
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '7px 10px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      border: '1px solid var(--panel-item-border)',
+                      background: 'var(--panel-item-bg)',
+                      color: 'var(--panel-text)',
+                      cursor: 'pointer',
+                      borderRadius: '0px'
+                    }}
+                  >
+                    📋 {lang === 'en' ? 'Copy JSON' : 'JSONコピー'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSyncImportJsonText('');
+                      setIsSyncImportModalOpen(true);
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '7px 10px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      border: '1px solid var(--panel-item-border)',
+                      background: 'var(--panel-item-bg)',
+                      color: 'var(--panel-text)',
+                      cursor: 'pointer',
+                      borderRadius: '0px'
+                    }}
+                  >
+                    📥 {lang === 'en' ? 'Paste / Restore' : '貼り付け復元'}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1636,6 +1839,160 @@ export const SettingsPanel = () => {
                 }}
               >
                 {lang === 'en' ? 'Apply & Restore' : '反映・復元する'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 並び順・マークJSONインポート・復元モーダル */}
+      {isSyncImportModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            width: '100vw',
+            height: '100vh',
+            background: 'rgba(0, 0, 0, 0.65)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => setIsSyncImportModalOpen(false)}
+        >
+          <div
+            style={{
+              width: '500px',
+              maxWidth: '92vw',
+              background: 'var(--panel-bg, #1a1a1a)',
+              border: '1px solid var(--panel-item-border, rgba(120,120,120,0.4))',
+              borderRadius: '0px',
+              padding: '18px',
+              boxShadow: '0 8px 30px rgba(0,0,0,0.6)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px'
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 800, fontSize: '13px', letterSpacing: '0.5px' }}>
+                {lang === 'en' ? 'IMPORT ORDERS & MARKS (JSON)' : '並び順・マークデータの復元・インポート'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsSyncImportModalOpen(false)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--panel-muted, inherit)',
+                  cursor: 'pointer',
+                  fontSize: '14px',
+                  fontWeight: 'bold'
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ fontSize: '11px', color: 'var(--panel-muted, #aaa)', lineHeight: 1.5 }}>
+              {lang === 'en'
+                ? 'Paste exported orders/marks JSON below, then choose whether to overlay missing items onto current PC data or overwrite completely.'
+                : '書き出したJSONファイルの中身、または「JSONコピー」したテキストを貼り付けてください。「上乗せ統合」ではこのPCにしかない項目も保持したまま統合します。'}
+            </div>
+
+            <textarea
+              rows={8}
+              value={syncImportJsonText}
+              onChange={e => setSyncImportJsonText(e.target.value)}
+              placeholder='{\n  "customFolderOrders": {},\n  "customFileOrders": {},\n  "fileMarks": {}\n}'
+              style={{
+                width: '100%',
+                background: 'rgba(0,0,0,0.25)',
+                border: '1px solid var(--panel-item-border, rgba(120,120,120,0.3))',
+                borderRadius: '0px',
+                color: 'var(--panel-text, #eee)',
+                fontFamily: 'monospace',
+                fontSize: '11px',
+                padding: '8px',
+                boxSizing: 'border-box',
+                outline: 'none',
+                resize: 'vertical'
+              }}
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setIsSyncImportModalOpen(false)}
+                style={{
+                  padding: '6px 14px',
+                  fontSize: '11px',
+                  border: '1px solid var(--panel-item-border, rgba(120,120,120,0.4))',
+                  background: 'transparent',
+                  color: 'var(--panel-text, inherit)',
+                  cursor: 'pointer',
+                  borderRadius: '0px'
+                }}
+              >
+                {lang === 'en' ? 'Cancel' : 'キャンセル'}
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!syncImportJsonText.trim()) return;
+                  const res = await importOrdersAndMarks(syncImportJsonText.trim(), 'overwrite');
+                  if (res.success) {
+                    setIsSyncImportModalOpen(false);
+                  } else {
+                    showToast(res.error || 'JSONパースに失敗しました', 'warn');
+                  }
+                }}
+                disabled={!syncImportJsonText.trim()}
+                style={{
+                  padding: '6px 12px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  border: '1px solid var(--panel-item-border, rgba(120,120,120,0.4))',
+                  background: 'var(--panel-item-bg)',
+                  color: 'var(--panel-text, inherit)',
+                  cursor: syncImportJsonText.trim() ? 'pointer' : 'not-allowed',
+                  opacity: syncImportJsonText.trim() ? 1 : 0.5,
+                  borderRadius: '0px'
+                }}
+              >
+                {lang === 'en' ? 'Overwrite PC Data' : 'このデータで上書き'}
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!syncImportJsonText.trim()) return;
+                  const res = await importOrdersAndMarks(syncImportJsonText.trim(), 'merge');
+                  if (res.success) {
+                    setIsSyncImportModalOpen(false);
+                  } else {
+                    showToast(res.error || 'JSONパースに失敗しました', 'warn');
+                  }
+                }}
+                disabled={!syncImportJsonText.trim()}
+                style={{
+                  padding: '6px 16px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  border: '1px solid var(--sb-accent, #3b82f6)',
+                  background: 'var(--sb-accent, #3b82f6)',
+                  color: '#ffffff',
+                  cursor: syncImportJsonText.trim() ? 'pointer' : 'not-allowed',
+                  opacity: syncImportJsonText.trim() ? 1 : 0.5,
+                  borderRadius: '0px'
+                }}
+              >
+                {lang === 'en' ? 'Merge (Overlay Missing)' : '上乗せ統合して反映'}
               </button>
             </div>
           </div>

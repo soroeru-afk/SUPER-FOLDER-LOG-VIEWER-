@@ -6,6 +6,16 @@ import { applySettingsToDOM } from './settingsSync';
 import { migrateFolderVisualSettings } from './folderVisuals';
 import { FileMarkId, FILE_MARK_DEFS, DEFAULT_MARK_COLORS, loadMarkColors, saveMarkColors } from './fileMarks';
 import { TtsVoiceOption, LOCAL_EDGE_VOICE_OPTIONS, LOCAL_NANAMI_URI, LOCAL_KEITA_URI, updateLocalEdgeTtsVolume } from './localEdgeTts';
+import {
+  SYNC_FILENAME,
+  SyncMetadata,
+  LogViewerSyncPayload,
+  loadSyncMetadata,
+  saveSyncMetadata,
+  buildSyncPayload,
+  parseSyncPayload,
+  mergeOrdersAndMarks
+} from './syncData';
 
 export type TtsVoiceKey = 'local_nanami' | 'local_keita' | 'ichiro' | 'haruka' | 'nanami' | 'keita';
 
@@ -159,6 +169,9 @@ export interface AppState {
   fileMarks: Record<string, string>;
   setFileMark: (filename: string, mark: string) => void;
   setBulkFileMarks: (filenames: string[], mark: string) => void;
+  exportOrdersAndMarksJson: () => string;
+  importOrdersAndMarks: (jsonStr: string, mode?: 'merge' | 'overwrite') => Promise<{ success: boolean; folderOrderCount: number; fileOrderCount: number; markCount: number; error?: string }>;
+  syncOrdersAndMarksToFolder: () => Promise<boolean>;
   markColors: Record<FileMarkId, string>;
   setMarkColor: (markId: FileMarkId, color: string) => void;
   resetMarkColors: (markId?: FileMarkId) => void;
@@ -199,6 +212,10 @@ import { translations, Language } from './i18n';
 
 export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [dirHandle, setDirHandle] = useState<any | null>(null);
+  const dirHandleRef = useRef<any | null>(null);
+  useEffect(() => {
+    dirHandleRef.current = dirHandle;
+  }, [dirHandle]);
   const [rawFiles, setRawFilesState] = useState<FileObj[]>([]);
   const rawFilesRef = useRef<FileObj[]>([]);
   const setRawFiles = (updater: FileObj[] | ((prev: FileObj[]) => FileObj[])) => {
@@ -353,7 +370,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     () => (localStorage.getItem('lv_sortDirection') as 'asc' | 'desc') || 'desc'
   );
 
-  const [customFileOrders, setCustomFileOrders] = useState<Record<string, string[]>>(() => {
+  const [customFileOrders, setCustomFileOrdersState] = useState<Record<string, string[]>>(() => {
     try {
       const saved = localStorage.getItem('lv_custom_file_orders');
       return saved ? JSON.parse(saved) : {};
@@ -361,30 +378,11 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       return {};
     }
   });
-
-  const saveFolderCustomOrder = (folderKey: string, filenames: string[]) => {
-    const key = folderKey || '__root__';
-    setCustomFileOrders(prev => {
-      const next = { ...prev, [key]: filenames };
-      localStorage.setItem('lv_custom_file_orders', JSON.stringify(next));
-      return next;
-    });
-  };
-
-  const resetFolderCustomOrder = (folderKey: string) => {
-    const key = folderKey || '__root__';
-    setCustomFileOrders(prev => {
-      const next = { ...prev };
-      delete next[key];
-      localStorage.setItem('lv_custom_file_orders', JSON.stringify(next));
-      return next;
-    });
-    setCustomFolderOrders(prev => {
-      const next = { ...prev };
-      delete next[key];
-      localStorage.setItem('lv_custom_folder_orders', JSON.stringify(next));
-      return next;
-    });
+  const customFileOrdersRef = useRef<Record<string, string[]>>(customFileOrders);
+  const setCustomFileOrders = (updater: Record<string, string[]> | ((prev: Record<string, string[]>) => Record<string, string[]>)) => {
+    const next = typeof updater === 'function' ? updater(customFileOrdersRef.current) : updater;
+    customFileOrdersRef.current = next;
+    setCustomFileOrdersState(next);
   };
 
   const [customFolderOrders, setCustomFolderOrdersState] = useState<Record<string, string[]>>(() => {
@@ -402,23 +400,166 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setCustomFolderOrdersState(next);
   };
 
+  const syncMetaRef = useRef<SyncMetadata>(loadSyncMetadata());
+  const syncWriteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const persistSyncStateRefs = (
+    nextFolderOrders: Record<string, string[]>,
+    nextFileOrders: Record<string, string[]>,
+    nextFileMarks: Record<string, string>,
+    nextMeta: SyncMetadata
+  ) => {
+    customFolderOrdersRef.current = nextFolderOrders;
+    customFileOrdersRef.current = nextFileOrders;
+    fileMarksRef.current = nextFileMarks;
+    syncMetaRef.current = nextMeta;
+    setCustomFolderOrdersState(nextFolderOrders);
+    setCustomFileOrdersState(nextFileOrders);
+    setFileMarksState(nextFileMarks);
+    try {
+      localStorage.setItem('lv_custom_folder_orders', JSON.stringify(nextFolderOrders));
+      localStorage.setItem('lv_custom_file_orders', JSON.stringify(nextFileOrders));
+      localStorage.setItem('lv_file_marks', JSON.stringify(nextFileMarks));
+    } catch {
+      // ignore
+    }
+    saveSyncMetadata(nextMeta);
+  };
+
+  const writeSyncPayloadToDisk = async (payload: LogViewerSyncPayload, targetDirHandle?: any): Promise<boolean> => {
+    const dh = targetDirHandle || dirHandleRef.current;
+    if (!dh || dh.isFallback) return false;
+    try {
+      const fileHandle = await dh.getFileHandle(SYNC_FILENAME, { create: true });
+      const writable = await fileHandle.createWritable();
+      await writable.write(JSON.stringify(payload, null, 2));
+      await writable.close();
+      return true;
+    } catch (e) {
+      console.warn(`Could not sync ${SYNC_FILENAME} to disk`, e);
+      return false;
+    }
+  };
+
+  const syncOrdersAndMarksToDiskNow = async (targetDirHandle?: any): Promise<boolean> => {
+    const dh = targetDirHandle || dirHandleRef.current;
+    if (!dh || dh.isFallback) return false;
+    const payload = buildSyncPayload(
+      customFolderOrdersRef.current,
+      customFileOrdersRef.current,
+      fileMarksRef.current,
+      syncMetaRef.current
+    );
+    let ok = false;
+    syncWriteQueueRef.current = syncWriteQueueRef.current.then(async () => {
+      ok = await writeSyncPayloadToDisk(payload, dh);
+    });
+    await syncWriteQueueRef.current;
+    return ok;
+  };
+
+  const scheduleSyncOrdersAndMarksToDisk = () => {
+    const dh = dirHandleRef.current;
+    if (!dh || dh.isFallback) return;
+    if (syncWriteTimerRef.current) {
+      clearTimeout(syncWriteTimerRef.current);
+    }
+    syncWriteTimerRef.current = setTimeout(() => {
+      syncWriteTimerRef.current = null;
+      void syncOrdersAndMarksToDiskNow();
+    }, 180);
+  };
+
+  const saveFolderCustomOrder = (folderKey: string, filenames: string[]) => {
+    const key = folderKey || '__root__';
+    const now = Date.now();
+    const next = { ...customFileOrdersRef.current, [key]: filenames };
+    customFileOrdersRef.current = next;
+    setCustomFileOrdersState(next);
+    localStorage.setItem('lv_custom_file_orders', JSON.stringify(next));
+
+    const nextMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      fileOrderUpdatedAt: { ...syncMetaRef.current.fileOrderUpdatedAt, [key]: now },
+      deletedFileOrders: { ...syncMetaRef.current.deletedFileOrders }
+    };
+    delete nextMeta.deletedFileOrders[key];
+    syncMetaRef.current = nextMeta;
+    saveSyncMetadata(nextMeta);
+    scheduleSyncOrdersAndMarksToDisk();
+  };
+
+  const resetFolderCustomOrder = (folderKey: string) => {
+    const key = folderKey || '__root__';
+    const now = Date.now();
+    const nextFile = { ...customFileOrdersRef.current };
+    delete nextFile[key];
+    customFileOrdersRef.current = nextFile;
+    setCustomFileOrdersState(nextFile);
+    localStorage.setItem('lv_custom_file_orders', JSON.stringify(nextFile));
+
+    const nextFolder = { ...customFolderOrdersRef.current };
+    delete nextFolder[key];
+    customFolderOrdersRef.current = nextFolder;
+    setCustomFolderOrdersState(nextFolder);
+    localStorage.setItem('lv_custom_folder_orders', JSON.stringify(nextFolder));
+
+    const nextMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      fileOrderUpdatedAt: { ...syncMetaRef.current.fileOrderUpdatedAt },
+      folderOrderUpdatedAt: { ...syncMetaRef.current.folderOrderUpdatedAt },
+      deletedFileOrders: { ...syncMetaRef.current.deletedFileOrders, [key]: now },
+      deletedFolderOrders: { ...syncMetaRef.current.deletedFolderOrders, [key]: now }
+    };
+    delete nextMeta.fileOrderUpdatedAt[key];
+    delete nextMeta.folderOrderUpdatedAt[key];
+    syncMetaRef.current = nextMeta;
+    saveSyncMetadata(nextMeta);
+    scheduleSyncOrdersAndMarksToDisk();
+  };
+
   const saveFolderCustomFolderOrder = (parentKey: string, folderNames: string[]) => {
     const key = parentKey || '__root__';
-    setCustomFolderOrders(prev => {
-      const next = { ...prev, [key]: folderNames };
-      localStorage.setItem('lv_custom_folder_orders', JSON.stringify(next));
-      return next;
-    });
+    const now = Date.now();
+    const next = { ...customFolderOrdersRef.current, [key]: folderNames };
+    customFolderOrdersRef.current = next;
+    setCustomFolderOrdersState(next);
+    localStorage.setItem('lv_custom_folder_orders', JSON.stringify(next));
+
+    const nextMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      folderOrderUpdatedAt: { ...syncMetaRef.current.folderOrderUpdatedAt, [key]: now },
+      deletedFolderOrders: { ...syncMetaRef.current.deletedFolderOrders }
+    };
+    delete nextMeta.deletedFolderOrders[key];
+    syncMetaRef.current = nextMeta;
+    saveSyncMetadata(nextMeta);
+    scheduleSyncOrdersAndMarksToDisk();
   };
 
   const resetFolderCustomFolderOrder = (parentKey: string) => {
     const key = parentKey || '__root__';
-    setCustomFolderOrders(prev => {
-      const next = { ...prev };
-      delete next[key];
-      localStorage.setItem('lv_custom_folder_orders', JSON.stringify(next));
-      return next;
-    });
+    const now = Date.now();
+    const next = { ...customFolderOrdersRef.current };
+    delete next[key];
+    customFolderOrdersRef.current = next;
+    setCustomFolderOrdersState(next);
+    localStorage.setItem('lv_custom_folder_orders', JSON.stringify(next));
+
+    const nextMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      folderOrderUpdatedAt: { ...syncMetaRef.current.folderOrderUpdatedAt },
+      deletedFolderOrders: { ...syncMetaRef.current.deletedFolderOrders, [key]: now }
+    };
+    delete nextMeta.folderOrderUpdatedAt[key];
+    syncMetaRef.current = nextMeta;
+    saveSyncMetadata(nextMeta);
+    scheduleSyncOrdersAndMarksToDisk();
   };
 
   const [viewMode, setViewMode] = useState<'reader' | 'explorer'>('explorer');
@@ -748,7 +889,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [paperMode, paperColor]);
 
-  const [fileMarks, setFileMarks] = useState<Record<string, string>>(() => {
+  const [fileMarks, setFileMarksState] = useState<Record<string, string>>(() => {
     try {
       const raw = localStorage.getItem('lv_file_marks');
       return raw ? JSON.parse(raw) : {};
@@ -756,33 +897,69 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       return {};
     }
   });
+  const fileMarksRef = useRef<Record<string, string>>(fileMarks);
+  const setFileMarks = (updater: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>)) => {
+    const next = typeof updater === 'function' ? updater(fileMarksRef.current) : updater;
+    fileMarksRef.current = next;
+    setFileMarksState(next);
+  };
 
   const setFileMark = (filename: string, mark: string) => {
-    setFileMarks(prev => {
-      const next = { ...prev };
-      if (!mark) {
-        delete next[filename];
-      } else {
-        next[filename] = mark;
-      }
-      localStorage.setItem('lv_file_marks', JSON.stringify(next));
-      return next;
-    });
+    const now = Date.now();
+    const next = { ...fileMarksRef.current };
+    const nextMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      fileMarkUpdatedAt: { ...syncMetaRef.current.fileMarkUpdatedAt },
+      deletedFileMarks: { ...syncMetaRef.current.deletedFileMarks }
+    };
+
+    if (!mark) {
+      delete next[filename];
+      delete nextMeta.fileMarkUpdatedAt[filename];
+      nextMeta.deletedFileMarks[filename] = now;
+    } else {
+      next[filename] = mark;
+      nextMeta.fileMarkUpdatedAt[filename] = now;
+      delete nextMeta.deletedFileMarks[filename];
+    }
+
+    fileMarksRef.current = next;
+    setFileMarksState(next);
+    localStorage.setItem('lv_file_marks', JSON.stringify(next));
+    syncMetaRef.current = nextMeta;
+    saveSyncMetadata(nextMeta);
+    scheduleSyncOrdersAndMarksToDisk();
   };
 
   const setBulkFileMarks = (filenames: string[], mark: string) => {
-    setFileMarks(prev => {
-      const next = { ...prev };
-      filenames.forEach(fn => {
-        if (!mark) {
-          delete next[fn];
-        } else {
-          next[fn] = mark;
-        }
-      });
-      localStorage.setItem('lv_file_marks', JSON.stringify(next));
-      return next;
+    const now = Date.now();
+    const next = { ...fileMarksRef.current };
+    const nextMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      fileMarkUpdatedAt: { ...syncMetaRef.current.fileMarkUpdatedAt },
+      deletedFileMarks: { ...syncMetaRef.current.deletedFileMarks }
+    };
+
+    filenames.forEach(fn => {
+      if (!mark) {
+        delete next[fn];
+        delete nextMeta.fileMarkUpdatedAt[fn];
+        nextMeta.deletedFileMarks[fn] = now;
+      } else {
+        next[fn] = mark;
+        nextMeta.fileMarkUpdatedAt[fn] = now;
+        delete nextMeta.deletedFileMarks[fn];
+      }
     });
+
+    fileMarksRef.current = next;
+    setFileMarksState(next);
+    localStorage.setItem('lv_file_marks', JSON.stringify(next));
+    syncMetaRef.current = nextMeta;
+    saveSyncMetadata(nextMeta);
+    scheduleSyncOrdersAndMarksToDisk();
   };
 
   const [markColors, setMarkColorsState] = useState<Record<FileMarkId, string>>(() => loadMarkColors());
@@ -1690,6 +1867,51 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       }
     } catch (e) {}
 
+    // ディスク上の _logviewer_sync.json（並び順＆マーク）を読み込み・双方向上乗せ統合同期
+    try {
+      if (handle && !isFallbackMode) {
+        let diskSyncPayload: LogViewerSyncPayload | null = null;
+        try {
+          const syncHandle = await handle.getFileHandle(SYNC_FILENAME, { create: false });
+          const syncFile = await syncHandle.getFile();
+          const syncText = await syncFile.text();
+          if (syncText) {
+            const parsed = parseSyncPayload(syncText);
+            if (parsed.payload) {
+              diskSyncPayload = parsed.payload;
+            }
+          }
+        } catch {
+          // _logviewer_sync.json がまだ無い場合
+        }
+
+        const { merged: mergedSync, payload: syncPayload, diskNeedsWrite } = mergeOrdersAndMarks(
+          {
+            customFolderOrders: customFolderOrdersRef.current,
+            customFileOrders: customFileOrdersRef.current,
+            fileMarks: fileMarksRef.current,
+            meta: syncMetaRef.current
+          },
+          diskSyncPayload
+        );
+
+        persistSyncStateRefs(
+          mergedSync.customFolderOrders,
+          mergedSync.customFileOrders,
+          mergedSync.fileMarks,
+          mergedSync.meta
+        );
+
+        if (diskNeedsWrite) {
+          try {
+            await writeSyncPayloadToDisk(syncPayload, handle);
+          } catch (syncErr) {
+            console.warn(`Auto sync ${SYNC_FILENAME} to disk failed:`, syncErr);
+          }
+        }
+      }
+    } catch (e) {}
+
     const merged = buildAllFiles(initialFiles, shortcutsToUse, pFolders);
     setAllFiles(merged);
     setPhysicalFolders(pFolders);
@@ -1817,7 +2039,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
         const catKeyA = a.category || '__root__';
         const catKeyB = b.category || '__root__';
         if (catKeyA === catKeyB) {
-          const list = customFileOrders[catKeyA] || [];
+          const list = customFileOrdersRef.current[catKeyA] || [];
           const idxA = list.indexOf(a.filename);
           const idxB = list.indexOf(b.filename);
           const posA = idxA >= 0 ? idxA : 999999;
@@ -2435,6 +2657,13 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       localStorage.setItem('lv_custom_file_orders', JSON.stringify({ ...prev, [catKey]: updatedList }));
       return { ...prev, [catKey]: updatedList };
     });
+    syncMetaRef.current = {
+      ...syncMetaRef.current,
+      initialized: true,
+      fileOrderUpdatedAt: { ...syncMetaRef.current.fileOrderUpdatedAt, [catKey]: Date.now() }
+    };
+    saveSyncMetadata(syncMetaRef.current);
+    scheduleSyncOrdersAndMarksToDisk();
 
     if (isFallbackMode || !dirHandle) {
       const newFile: FileObj = {
@@ -2940,6 +3169,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
     }
 
     // カスタム並び順の移行（ファイル並び順 ＆ フォルダー並び順）
+    const renameTs = Date.now();
     setCustomFileOrders(prev => {
       const nextOrders: Record<string, string[]> = {};
       Object.entries(prev).forEach(([k, val]) => {
@@ -2998,6 +3228,26 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       localStorage.setItem('lv_custom_folder_orders', JSON.stringify(nextOrders));
       return nextOrders;
     });
+
+    const nextRenameMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      fileOrderUpdatedAt: { ...syncMetaRef.current.fileOrderUpdatedAt },
+      folderOrderUpdatedAt: { ...syncMetaRef.current.folderOrderUpdatedAt },
+      deletedFileOrders: { ...syncMetaRef.current.deletedFileOrders },
+      deletedFolderOrders: { ...syncMetaRef.current.deletedFolderOrders }
+    };
+    Object.keys(customFileOrdersRef.current).forEach(k => {
+      nextRenameMeta.fileOrderUpdatedAt[k] = renameTs;
+      delete nextRenameMeta.deletedFileOrders[k];
+    });
+    Object.keys(customFolderOrdersRef.current).forEach(k => {
+      nextRenameMeta.folderOrderUpdatedAt[k] = renameTs;
+      delete nextRenameMeta.deletedFolderOrders[k];
+    });
+    syncMetaRef.current = nextRenameMeta;
+    saveSyncMetadata(nextRenameMeta);
+    scheduleSyncOrdersAndMarksToDisk();
 
     setCategoryOpenState(prev => {
       let changed = false;
@@ -3175,6 +3425,129 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
     }
   };
 
+  const exportOrdersAndMarksJson = (): string => {
+    const payload = buildSyncPayload(
+      customFolderOrdersRef.current,
+      customFileOrdersRef.current,
+      fileMarksRef.current,
+      syncMetaRef.current
+    );
+    return JSON.stringify(payload, null, 2);
+  };
+
+  const importOrdersAndMarks = async (
+    jsonStr: string,
+    mode: 'merge' | 'overwrite' = 'merge'
+  ): Promise<{ success: boolean; folderOrderCount: number; fileOrderCount: number; markCount: number; error?: string }> => {
+    const { payload, error } = parseSyncPayload(jsonStr);
+    if (!payload) {
+      return { success: false, folderOrderCount: 0, fileOrderCount: 0, markCount: 0, error };
+    }
+
+    const now = Date.now();
+    if (mode === 'overwrite') {
+      const nextMeta: SyncMetadata = {
+        initialized: true,
+        folderOrderUpdatedAt: {},
+        fileOrderUpdatedAt: {},
+        fileMarkUpdatedAt: {},
+        deletedFolderOrders: { ...payload.meta.deletedFolderOrders },
+        deletedFileOrders: { ...payload.meta.deletedFileOrders },
+        deletedFileMarks: { ...payload.meta.deletedFileMarks }
+      };
+      Object.keys(payload.customFolderOrders).forEach(k => {
+        nextMeta.folderOrderUpdatedAt[k] = now;
+      });
+      Object.keys(payload.customFileOrders).forEach(k => {
+        nextMeta.fileOrderUpdatedAt[k] = now;
+      });
+      Object.keys(payload.fileMarks).forEach(k => {
+        nextMeta.fileMarkUpdatedAt[k] = now;
+      });
+
+      persistSyncStateRefs(
+        payload.customFolderOrders,
+        payload.customFileOrders,
+        payload.fileMarks,
+        nextMeta
+      );
+    } else {
+      const { merged } = mergeOrdersAndMarks(
+        {
+          customFolderOrders: customFolderOrdersRef.current,
+          customFileOrders: customFileOrdersRef.current,
+          fileMarks: fileMarksRef.current,
+          meta: syncMetaRef.current
+        },
+        payload,
+        now
+      );
+      persistSyncStateRefs(
+        merged.customFolderOrders,
+        merged.customFileOrders,
+        merged.fileMarks,
+        merged.meta
+      );
+    }
+
+    updateFilter(allFiles, physicalFoldersRef.current, searchQueries);
+
+    if (dirHandleRef.current && !isFallbackMode) {
+      await syncOrdersAndMarksToDiskNow(dirHandleRef.current);
+    }
+
+    const folderOrderCount = Object.keys(customFolderOrdersRef.current).length;
+    const fileOrderCount = Object.keys(customFileOrdersRef.current).length;
+    const markCount = Object.keys(fileMarksRef.current).length;
+
+    showToast(
+      lang === 'en'
+        ? `✓ Synced orders & marks (${folderOrderCount} folder orders, ${fileOrderCount} file orders, ${markCount} marks)`
+        : `✓ 並び順・マークを反映しました（フォルダー順 ${folderOrderCount}件 / ファイル順 ${fileOrderCount}件 / マーク ${markCount}件）`,
+      'success'
+    );
+    return { success: true, folderOrderCount, fileOrderCount, markCount };
+  };
+
+  const syncOrdersAndMarksToFolder = async (): Promise<boolean> => {
+    if (!dirHandle || isFallbackMode) {
+      showToast(lang === 'en' ? 'Folder not opened or in fallback mode' : 'フォルダーが開かれていないかフォールバックモードです', 'warn');
+      return false;
+    }
+    try {
+      const now = Date.now();
+      const nextMeta: SyncMetadata = {
+        ...syncMetaRef.current,
+        initialized: true,
+        folderOrderUpdatedAt: { ...syncMetaRef.current.folderOrderUpdatedAt },
+        fileOrderUpdatedAt: { ...syncMetaRef.current.fileOrderUpdatedAt },
+        fileMarkUpdatedAt: { ...syncMetaRef.current.fileMarkUpdatedAt }
+      };
+      Object.keys(customFolderOrdersRef.current).forEach(k => {
+        nextMeta.folderOrderUpdatedAt[k] = now;
+      });
+      Object.keys(customFileOrdersRef.current).forEach(k => {
+        nextMeta.fileOrderUpdatedAt[k] = now;
+      });
+      Object.keys(fileMarksRef.current).forEach(k => {
+        nextMeta.fileMarkUpdatedAt[k] = now;
+      });
+      syncMetaRef.current = nextMeta;
+      saveSyncMetadata(nextMeta);
+
+      const ok = await syncOrdersAndMarksToDiskNow(dirHandle);
+      if (ok) {
+        showToast(lang === 'en' ? `✓ Synced ${SYNC_FILENAME} to folder` : `✓ フォルダー直下の ${SYNC_FILENAME} へ書き込み同期しました`, 'success');
+      } else {
+        showToast(lang === 'en' ? `Failed to write ${SYNC_FILENAME}` : `${SYNC_FILENAME} の書き込みに失敗しました`, 'warn');
+      }
+      return ok;
+    } catch (e: any) {
+      showToast(`同期エラー: ${e.message}`, 'warn');
+      return false;
+    }
+  };
+
   const deleteFolder = async (name: string, folderHandle?: any) => {
     const parts = name.split('/');
     const shortName = parts[parts.length - 1];
@@ -3229,29 +3602,66 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
     }
 
     // カスタム並び順のクリーンアップ（ファイル並び順 ＆ フォルダー並び順）
+    const delTs = Date.now();
+    const removedFileKeys: string[] = [];
     setCustomFileOrders(prev => {
       const next: Record<string, string[]> = {};
       Object.entries(prev).forEach(([k, val]) => {
         if (k !== name && !k.startsWith(name + '/')) {
           next[k] = val;
+        } else {
+          removedFileKeys.push(k);
         }
       });
       localStorage.setItem('lv_custom_file_orders', JSON.stringify(next));
       return next;
     });
 
+    const removedFolderKeys: string[] = [];
+    const updatedFolderKeys: string[] = [];
     setCustomFolderOrders(prev => {
       const next: Record<string, string[]> = {};
       Object.entries(prev).forEach(([k, list]) => {
-        if (k === name || k.startsWith(name + '/')) return;
+        if (k === name || k.startsWith(name + '/')) {
+          removedFolderKeys.push(k);
+          return;
+        }
         const filtered = list.filter(item => item !== name && !item.startsWith(name + '/'));
+        if (filtered.length !== list.length) {
+          updatedFolderKeys.push(k);
+        }
         if (filtered.length > 0) {
           next[k] = filtered;
+        } else if (list.length > 0) {
+          removedFolderKeys.push(k);
         }
       });
       localStorage.setItem('lv_custom_folder_orders', JSON.stringify(next));
       return next;
     });
+
+    const nextDelMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      fileOrderUpdatedAt: { ...syncMetaRef.current.fileOrderUpdatedAt },
+      folderOrderUpdatedAt: { ...syncMetaRef.current.folderOrderUpdatedAt },
+      deletedFileOrders: { ...syncMetaRef.current.deletedFileOrders },
+      deletedFolderOrders: { ...syncMetaRef.current.deletedFolderOrders }
+    };
+    removedFileKeys.forEach(k => {
+      delete nextDelMeta.fileOrderUpdatedAt[k];
+      nextDelMeta.deletedFileOrders[k] = delTs;
+    });
+    removedFolderKeys.forEach(k => {
+      delete nextDelMeta.folderOrderUpdatedAt[k];
+      nextDelMeta.deletedFolderOrders[k] = delTs;
+    });
+    updatedFolderKeys.forEach(k => {
+      nextDelMeta.folderOrderUpdatedAt[k] = delTs;
+    });
+    syncMetaRef.current = nextDelMeta;
+    saveSyncMetadata(nextDelMeta);
+    scheduleSyncOrdersAndMarksToDisk();
 
     // 1. フォールバックモードの場合
     if (isFallbackMode) {
@@ -3377,6 +3787,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
     }
 
     // カスタム並び順の移行（ファイル並び順 ＆ フォルダー並び順）
+    const moveTs = Date.now();
     setCustomFileOrders(prev => {
       const nextOrders: Record<string, string[]> = {};
       Object.entries(prev).forEach(([k, val]) => {
@@ -3422,6 +3833,22 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       localStorage.setItem('lv_custom_folder_orders', JSON.stringify(nextOrders));
       return nextOrders;
     });
+
+    const nextMoveMeta: SyncMetadata = {
+      ...syncMetaRef.current,
+      initialized: true,
+      fileOrderUpdatedAt: { ...syncMetaRef.current.fileOrderUpdatedAt },
+      folderOrderUpdatedAt: { ...syncMetaRef.current.folderOrderUpdatedAt }
+    };
+    Object.keys(customFileOrdersRef.current).forEach(k => {
+      nextMoveMeta.fileOrderUpdatedAt[k] = moveTs;
+    });
+    Object.keys(customFolderOrdersRef.current).forEach(k => {
+      nextMoveMeta.folderOrderUpdatedAt[k] = moveTs;
+    });
+    syncMetaRef.current = nextMoveMeta;
+    saveSyncMetadata(nextMoveMeta);
+    scheduleSyncOrdersAndMarksToDisk();
 
     setCategoryOpenState(prev => {
       let changed = false;
@@ -3855,7 +4282,9 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       paperMode, paperColor, setPaperColor, setPaperMode, togglePaperMode, loadPaperForTheme,
       mainBgWhite, setMainBgWhite, toggleMainBgWhite,
       sidebarPosition, setSidebarPosition, toggleSidebarPosition,
-      fileMarks, setFileMark, setBulkFileMarks, markColors, setMarkColor, resetMarkColors, setAllMarkColorsMono, hasPrevFile, hasNextFile, goToPrevFile, goToNextFile,
+      fileMarks, setFileMark, setBulkFileMarks,
+      exportOrdersAndMarksJson, importOrdersAndMarks, syncOrdersAndMarksToFolder,
+      markColors, setMarkColor, resetMarkColors, setAllMarkColorsMono, hasPrevFile, hasNextFile, goToPrevFile, goToNextFile,
       isResuming, pendingResumeHandle, resumeSavedFolder,
       isBackgroundLoading, backgroundProgress,
       showThumbnails, setShowThumbnails, toggleShowThumbnails,

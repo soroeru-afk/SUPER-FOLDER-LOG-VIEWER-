@@ -124,6 +124,22 @@ export const FolderExplorer: React.FC = () => {
   const [isDraggingModalFile, setIsDraggingModalFile] = useState(false);
   const [draggingCardPath, setDraggingCardPath] = useState<string | null>(null);
 
+  // サブディレクトリ群の表示形式（card / list）を記憶
+  const [subDirsLayoutMode, setSubDirsLayoutMode] = useState<'card' | 'list'>(() => {
+    try {
+      return (localStorage.getItem('sf_subdirs_layout') as 'card' | 'list') || 'list';
+    } catch {
+      return 'list';
+    }
+  });
+
+  const handleSetSubDirsLayoutMode = (mode: 'card' | 'list') => {
+    setSubDirsLayoutMode(mode);
+    try {
+      localStorage.setItem('sf_subdirs_layout', mode);
+    } catch {}
+  };
+
   // サブディレクトリ群（フォルダーカード）の折りたたみ状態（localStorageに記憶）
   const [isSubDirsCollapsed, setIsSubDirsCollapsed] = useState<boolean>(() => {
     try {
@@ -143,16 +159,17 @@ export const FolderExplorer: React.FC = () => {
     });
   };
 
-  // サブディレクトリ群のカスタム上下幅（nullの場合は全表示で自動追従）
+  // サブディレクトリ群のカスタム上下幅（初期値は450px、nullの場合は全表示）
   const [subDirsCustomHeight, setSubDirsCustomHeight] = useState<number | null>(() => {
     try {
       const saved = localStorage.getItem('sf_subdirs_custom_height');
+      if (saved === 'full') return null;
       if (saved && !isNaN(Number(saved)) && Number(saved) >= 100) {
         return Number(saved);
       }
-      return null; // デフォルトは全表示（制限なし・メニュー自動追従）
+      return 450; // デフォルトは450pxの枠固定表示
     } catch {
-      return null;
+      return 450;
     }
   });
 
@@ -166,8 +183,11 @@ export const FolderExplorer: React.FC = () => {
     e.stopPropagation();
     const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
     resizeStartYRef.current = clientY;
-    const currentHeight = subDirsAccordionRef.current ? subDirsAccordionRef.current.getBoundingClientRect().height : (subDirsCustomHeight || 280);
-    resizeStartHeightRef.current = currentHeight;
+    const currentHeight = subDirsAccordionRef.current ? subDirsAccordionRef.current.getBoundingClientRect().height : (subDirsCustomHeight || 450);
+    resizeStartHeightRef.current = subDirsCustomHeight === null ? Math.min(600, Math.round(currentHeight)) : Math.round(currentHeight);
+    if (subDirsCustomHeight === null && scrollAreaRef.current) {
+      scrollAreaRef.current.scrollTop = 0;
+    }
     setIsResizingSubDirs(true);
 
     const onMove = (moveEvent: MouseEvent | TouchEvent) => {
@@ -201,7 +221,7 @@ export const FolderExplorer: React.FC = () => {
     if (e) e.stopPropagation();
     setSubDirsCustomHeight(null);
     try {
-      localStorage.removeItem('sf_subdirs_custom_height');
+      localStorage.setItem('sf_subdirs_custom_height', 'full');
     } catch {}
   };
 
@@ -210,9 +230,9 @@ export const FolderExplorer: React.FC = () => {
     if (subDirsCustomHeight !== null) {
       handleResetSubDirsFullHeight();
     } else {
-      setSubDirsCustomHeight(280);
+      setSubDirsCustomHeight(450);
       try {
-        localStorage.setItem('sf_subdirs_custom_height', '280');
+        localStorage.setItem('sf_subdirs_custom_height', '450');
       } catch {}
     }
   };
@@ -261,7 +281,7 @@ export const FolderExplorer: React.FC = () => {
     return () => {
       observer.disconnect();
     };
-  }, [visibleCount]);
+  }, [visibleCount, subDirsCustomHeight, isSubDirsCollapsed, explorerCategory]);
 
   // スクロール領域での直接イベント監視（スムーズなフォールバック）
   const handleScrollArea = (e: React.UIEvent<HTMLDivElement>) => {
@@ -545,6 +565,8 @@ export const FolderExplorer: React.FC = () => {
 
     return subsWithCount;
   }, [allCategories, allFiles, explorerCategory, sortMode, sortDirection, customFolderOrders, showImageFiles]);
+
+  const shouldPinSubDirs = subDirsCustomHeight !== null || isSubDirsCollapsed || subCategories.length === 0;
 
   // 高精細フォト設定時に、表示されるフォルダーカバー画像を先行メモリプリロード
   // これにより画面を開いた瞬間に下地色を挟むことなく0msでパッと一発表示
@@ -893,22 +915,41 @@ export const FolderExplorer: React.FC = () => {
   // リセット確認モーダルの開閉状態
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
 
-  // フォルダーの並び順移動処理（前へ / 次へ）
-  const handleMoveFolder = (folderName: string, direction: 'prev' | 'next') => {
+  // 複数選択フォルダーの一括並び順移動処理（最上・上へ・下へ・最下）
+  const handleReorderFolders = (direction: 'top' | 'up' | 'down' | 'bottom') => {
+    if (selectedFolderPaths.size === 0) return;
+
     const parentKey = explorerCategory || '__root__';
     const currentList = [...subCategories];
-    const currentIndex = currentList.findIndex(c => c.name === folderName);
-    if (currentIndex < 0) return;
+    let reordered = [...currentList];
 
-    const targetIndex = direction === 'prev' ? currentIndex - 1 : currentIndex + 1;
-    if (targetIndex < 0 || targetIndex >= currentList.length) return;
+    if (direction === 'top') {
+      const sel = currentList.filter(c => selectedFolderPaths.has(c.name));
+      const unsel = currentList.filter(c => !selectedFolderPaths.has(c.name));
+      reordered = [...sel, ...unsel];
+    } else if (direction === 'bottom') {
+      const sel = currentList.filter(c => selectedFolderPaths.has(c.name));
+      const unsel = currentList.filter(c => !selectedFolderPaths.has(c.name));
+      reordered = [...unsel, ...sel];
+    } else if (direction === 'up') {
+      for (let i = 1; i < reordered.length; i++) {
+        if (selectedFolderPaths.has(reordered[i].name) && !selectedFolderPaths.has(reordered[i - 1].name)) {
+          const temp = reordered[i];
+          reordered[i] = reordered[i - 1];
+          reordered[i - 1] = temp;
+        }
+      }
+    } else if (direction === 'down') {
+      for (let i = reordered.length - 2; i >= 0; i--) {
+        if (selectedFolderPaths.has(reordered[i].name) && !selectedFolderPaths.has(reordered[i + 1].name)) {
+          const temp = reordered[i];
+          reordered[i] = reordered[i + 1];
+          reordered[i + 1] = temp;
+        }
+      }
+    }
 
-    const updated = [...currentList];
-    const temp = updated[currentIndex];
-    updated[currentIndex] = updated[targetIndex];
-    updated[targetIndex] = temp;
-
-    const newOrder = updated.map(c => c.name);
+    const newOrder = reordered.map(c => c.name);
     saveFolderCustomFolderOrder(parentKey, newOrder);
     if (sortMode !== 'custom') {
       setSortMode('custom');
@@ -918,11 +959,13 @@ export const FolderExplorer: React.FC = () => {
   // フォルダーのドラッグ＆ドロップ並び替え
   const [draggedFolder, setDraggedFolder] = useState<string | null>(null);
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
+  const [dragOverPosition, setDragOverPosition] = useState<'before' | 'after' | null>(null);
 
-  const handleFolderDrop = (targetFolderName: string) => {
+  const handleFolderDrop = (targetFolderName: string, position: 'before' | 'after' | null = null) => {
     if (!draggedFolder || draggedFolder === targetFolderName) {
       setDraggedFolder(null);
       setDragOverFolder(null);
+      setDragOverPosition(null);
       return;
     }
 
@@ -934,7 +977,17 @@ export const FolderExplorer: React.FC = () => {
     if (fromIndex >= 0 && toIndex >= 0) {
       const updated = [...currentList];
       const [removed] = updated.splice(fromIndex, 1);
-      updated.splice(toIndex, 0, removed);
+      if (position === 'before' || position === 'after') {
+        const newTargetIndex = updated.findIndex(c => c.name === targetFolderName);
+        if (newTargetIndex >= 0) {
+          const insertIndex = position === 'after' ? newTargetIndex + 1 : newTargetIndex;
+          updated.splice(insertIndex, 0, removed);
+        } else {
+          updated.splice(toIndex, 0, removed);
+        }
+      } else {
+        updated.splice(toIndex, 0, removed);
+      }
 
       const newOrder = updated.map(c => c.name);
       saveFolderCustomFolderOrder(parentKey, newOrder);
@@ -945,6 +998,7 @@ export const FolderExplorer: React.FC = () => {
 
     setDraggedFolder(null);
     setDragOverFolder(null);
+    setDragOverPosition(null);
   };
 
   const handleToggleExplorerSelect = () => {
@@ -2195,10 +2249,16 @@ export const FolderExplorer: React.FC = () => {
         </div>
       </div>
 
-      {/* 03. 常時固定コントロールブロック（サブディレクトリバー ＆ ファイル一覧操作メニューバー） */}
-      <div className="explorer-pinned-control-header">
-        {/* サブディレクトリ群の固定バー ＆ 展開時アコーディオン */}
-        {subCategories.length > 0 && (
+      {/* 03+04. 枠固定(280px等)時は2ペイン独立スクロール、全表示時は統合スクロール */}
+      <div
+        className={shouldPinSubDirs ? 'explorer-split-body' : 'explorer-scroll-area is-unified-scroll'}
+        ref={shouldPinSubDirs ? undefined : scrollAreaRef}
+        onScroll={shouldPinSubDirs ? undefined : handleScrollArea}
+      >
+        {/* 03. コントロールブロック（サブディレクトリバー ＆ ファイル一覧操作メニューバー） */}
+        <div className={shouldPinSubDirs ? 'explorer-pinned-control-header' : 'explorer-unpinned-control-header'}>
+          {/* サブディレクトリ群の固定バー ＆ 展開時アコーディオン */}
+          {subCategories.length > 0 && (
           <div className={`explorer-subdirs-pinned-bar ${isSubDirsCollapsed ? 'is-collapsed' : 'is-expanded'}`}>
             <div 
               className="explorer-section-title explorer-subdirs-header"
@@ -2231,10 +2291,44 @@ export const FolderExplorer: React.FC = () => {
                 )}
               </div>
 
-              {/* 右側: 上下の幅調整切り替え ＆ 選択モード切り替え ＆ 折りたたみトグルボタン */}
+              {/* 右側: 表示切替(カード/リスト) ＆ 選択モード ＆ 上下幅調整 ＆ 折りたたみトグルボタン */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 {!isSubDirsCollapsed && (
                   <>
+                    <div
+                      className="explorer-layout-group explorer-subdirs-layout-group"
+                      onClick={(e) => e.stopPropagation()}
+                      title={lang === 'en' ? 'Switch folder layout (Card / List)' : 'フォルダー表示形式を切り替え（カード / リスト）'}
+                      style={{ height: '22px' }}
+                    >
+                      <button
+                        type="button"
+                        className={`explorer-layout-btn ${subDirsLayoutMode === 'card' ? 'active' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSetSubDirsLayoutMode('card');
+                        }}
+                        title={lang === 'en' ? 'Card grid view' : 'カード型グリッド表示'}
+                        style={{ fontSize: '10.5px', padding: '0 7px' }}
+                      >
+                        <span>⊞</span>
+                        <span>{lang === 'en' ? 'Card' : 'カード'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`explorer-layout-btn ${subDirsLayoutMode === 'list' ? 'active' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSetSubDirsLayoutMode('list');
+                        }}
+                        title={lang === 'en' ? 'List view (easier drag & drop)' : 'リスト表示（ドラッグ＆ドロップがしやすい縦並び）'}
+                        style={{ fontSize: '10.5px', padding: '0 7px' }}
+                      >
+                        <span>☰</span>
+                        <span>{lang === 'en' ? 'List' : 'リスト'}</span>
+                      </button>
+                    </div>
+
                     <button
                       type="button"
                       onClick={(e) => {
@@ -2364,6 +2458,66 @@ export const FolderExplorer: React.FC = () => {
                         {selectedFolderPaths.size} {lang === 'en' ? 'selected' : '件選択中'}
                       </span>
 
+                      {/* 複数選択フォルダー並び順移動ボタン群（最上・上へ・下へ・最下） */}
+                      <div className="explorer-reorder-group" title={lang === 'en' ? 'Reorder selected folders' : '選択したフォルダーの並び順を移動'}>
+                        <button
+                          type="button"
+                          className="explorer-reorder-btn"
+                          disabled={selectedFolderPaths.size === 0}
+                          onClick={() => handleReorderFolders('top')}
+                          title={
+                            selectedFolderPaths.size > 0
+                              ? (lang === 'en' ? 'Move selected folders to top' : '選択したフォルダーを一番上（先頭）へ移動')
+                              : (lang === 'en' ? 'Select folders to reorder' : '並び替えるフォルダーを選択してください')
+                          }
+                        >
+                          <span style={{ fontSize: '12px', lineHeight: 1 }}>⤒</span>
+                          <span>{lang === 'en' ? 'Top' : '最上'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="explorer-reorder-btn"
+                          disabled={selectedFolderPaths.size === 0}
+                          onClick={() => handleReorderFolders('up')}
+                          title={
+                            selectedFolderPaths.size > 0
+                              ? (lang === 'en' ? 'Move selected folders up' : '選択したフォルダーを1つ上（前）へ移動')
+                              : (lang === 'en' ? 'Select folders to reorder' : '並び替えるフォルダーを選択してください')
+                          }
+                        >
+                          <span style={{ fontSize: '12px', lineHeight: 1 }}>↑</span>
+                          <span>{lang === 'en' ? 'Up' : '上へ'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="explorer-reorder-btn"
+                          disabled={selectedFolderPaths.size === 0}
+                          onClick={() => handleReorderFolders('down')}
+                          title={
+                            selectedFolderPaths.size > 0
+                              ? (lang === 'en' ? 'Move selected folders down' : '選択したフォルダーを1つ下（後）へ移動')
+                              : (lang === 'en' ? 'Select folders to reorder' : '並び替えるフォルダーを選択してください')
+                          }
+                        >
+                          <span style={{ fontSize: '12px', lineHeight: 1 }}>↓</span>
+                          <span>{lang === 'en' ? 'Down' : '下へ'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="explorer-reorder-btn"
+                          disabled={selectedFolderPaths.size === 0}
+                          onClick={() => handleReorderFolders('bottom')}
+                          title={
+                            selectedFolderPaths.size > 0
+                              ? (lang === 'en' ? 'Move selected folders to bottom' : '選択したフォルダーを一番下（末尾）へ移動')
+                              : (lang === 'en' ? 'Select folders to reorder' : '並び替えるフォルダーを選択してください')
+                          }
+                        >
+                          <span style={{ fontSize: '12px', lineHeight: 1 }}>⤓</span>
+                          <span>{lang === 'en' ? 'Bottom' : '最下'}</span>
+                        </button>
+                      </div>
+
                       {/* 一括移動ボタン（複数フォルダーの階層移動モーダルを開く） */}
                       <button
                         type="button"
@@ -2407,6 +2561,282 @@ export const FolderExplorer: React.FC = () => {
                   className={`explorer-subdirs-accordion-scroll ${subDirsCustomHeight !== null ? 'is-custom-height' : ''}`}
                   style={subDirsCustomHeight !== null ? { maxHeight: `${subDirsCustomHeight}px` } : undefined}
                 >
+                {subDirsLayoutMode === 'list' ? (
+                  <div className="explorer-folders-list">
+                    {subCategories.map(cat => {
+                      const isCoverOn = visualSettings.enabled;
+                      const coverData = isCoverOn ? getFolderCoverData(cat.shortName, cat.name, visualSettings) : null;
+                      const isCardDragging = draggingCardPath === cat.name;
+                      const isFolderDropTarget = dragOverFolder === cat.name;
+                      const isBeingDragged = draggedFolder === cat.name;
+                      const dropPosClass = isFolderDropTarget
+                        ? (dragOverPosition === 'before'
+                            ? 'folder-drag-over-before'
+                            : dragOverPosition === 'after'
+                            ? 'folder-drag-over-after'
+                            : 'folder-drag-over')
+                        : '';
+
+                      return (
+                        <div
+                          key={cat.name}
+                          className={`folder-list-row ${dropPosClass} ${isBeingDragged ? 'folder-dragging' : ''} ${selectedFolderPaths.has(cat.name) ? 'folder-selected' : ''}`}
+                          onClick={() => {
+                            if (isFolderSelectMode) {
+                              toggleFolderSelection(cat.name);
+                            } else {
+                              openExplorer(cat.name);
+                            }
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              if (isFolderSelectMode) {
+                                toggleFolderSelection(cat.name);
+                              } else {
+                                openExplorer(cat.name);
+                              }
+                            }
+                          }}
+                          draggable={true}
+                          onDragStart={(e) => {
+                            setDraggedFolder(cat.name);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/folder-name', cat.name);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedFolder(null);
+                            setDragOverFolder(null);
+                            setDragOverPosition(null);
+                          }}
+                          onDragOver={(e) => {
+                            if (draggedFolder && draggedFolder !== cat.name) {
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const pos: 'before' | 'after' = e.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+                              if (dragOverFolder !== cat.name) setDragOverFolder(cat.name);
+                              if (dragOverPosition !== pos) setDragOverPosition(pos);
+                            } else if (e.dataTransfer.types.includes('Files')) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDraggingCardPath(cat.name);
+                            }
+                          }}
+                          onDragEnter={(e) => {
+                            if (draggedFolder && draggedFolder !== cat.name) {
+                              e.preventDefault();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const pos: 'before' | 'after' = e.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+                              setDragOverFolder(cat.name);
+                              setDragOverPosition(pos);
+                            } else if (e.dataTransfer.types.includes('Files')) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDraggingCardPath(cat.name);
+                            }
+                          }}
+                          onDragLeave={(e) => {
+                            if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+                            if (dragOverFolder === cat.name) {
+                              setDragOverFolder(null);
+                              setDragOverPosition(null);
+                            }
+                            if (draggingCardPath === cat.name) {
+                              setDraggingCardPath(null);
+                            }
+                          }}
+                          onDrop={async (e) => {
+                            if (draggedFolder) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const pos: 'before' | 'after' = e.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+                              handleFolderDrop(cat.name, pos);
+                              return;
+                            }
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setDraggingCardPath(null);
+                            const file = e.dataTransfer.files?.[0];
+                            if (file) {
+                              try {
+                                const dataUri = await readFileAsDataUrl(file);
+                                const nextCovers = { ...(visualSettings.customCovers || {}) };
+                                nextCovers[cat.name] = dataUri;
+                                nextCovers[cat.shortName] = dataUri;
+                                const nextVariations = { ...(visualSettings.variations || {}) };
+                                nextVariations[cat.name] = 0;
+                                nextVariations[cat.shortName] = 0;
+                                const nextSettings = { ...visualSettings, customCovers: nextCovers, variations: nextVariations };
+                                setVisualSettings(nextSettings);
+                                saveFolderVisualSettings(nextSettings);
+                              } catch (err) {
+                                console.error('Folder row drop failed:', err);
+                              }
+                            }
+                          }}
+                          style={isCardDragging ? { outline: '2px dashed var(--sb-accent, #3b82f6)', outlineOffset: '-2px' } : undefined}
+                        >
+                          <div className="folder-list-left">
+                            <div
+                              className="folder-card-checkbox-wrap"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleFolderSelection(cat.name);
+                              }}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                userSelect: 'none'
+                              }}
+                              title={selectedFolderPaths.has(cat.name) ? (lang === 'en' ? 'Deselect folder' : 'フォルダーの選択を解除') : (lang === 'en' ? 'Select folder' : 'フォルダーを選択')}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedFolderPaths.has(cat.name)}
+                                onChange={() => {}}
+                                style={{
+                                  cursor: 'pointer',
+                                  width: '13px',
+                                  height: '13px',
+                                  margin: 0,
+                                  accentColor: 'var(--sb-accent, #3b82f6)'
+                                }}
+                              />
+                            </div>
+
+                            <div
+                              className="folder-grip-handle folder-list-grip"
+                              draggable={true}
+                              onDragStart={(e) => {
+                                e.stopPropagation();
+                                setDraggedFolder(cat.name);
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/folder-name', cat.name);
+                              }}
+                              title={lang === 'en' ? 'Drag to reorder folder' : 'ドラッグしてフォルダーの並び順を入れ替え'}
+                            >
+                              ⠿
+                            </div>
+
+                            {isCoverOn && coverData ? (
+                              <div
+                                className="folder-list-cover-thumb"
+                                style={{
+                                  backgroundColor: coverData.gradient ? coverData.gradient[0] : '#0f172a',
+                                  backgroundImage: (coverData.fallbackSvgDataUri && coverData.backgroundUrl !== coverData.fallbackSvgDataUri)
+                                    ? `url("${coverData.backgroundUrl}"), url("${coverData.fallbackSvgDataUri}")`
+                                    : `url("${coverData.backgroundUrl}")`,
+                                  backgroundPosition: coverData.backgroundPosition || 'center center'
+                                }}
+                              />
+                            ) : (
+                              <div className="folder-list-icon-wrap">
+                                <FolderIcon size={17} />
+                              </div>
+                            )}
+
+                            <div className="folder-list-name" title={cat.shortName}>
+                              {cat.shortName}
+                            </div>
+                          </div>
+
+                          <div className="folder-list-right">
+                            <span className="folder-list-subinfo">
+                              {cat.childFolderCount > 0
+                                ? (lang === 'en' ? `📁 ${cat.childFolderCount} sub` : `📁 ${cat.childFolderCount} サブ`)
+                                : (lang === 'en' ? '📁 Direct' : '📁 単一階層')}
+                            </span>
+
+                            <div className="folder-card-count folder-list-count" title={`${cat.totalCount} files`}>
+                              {cat.totalCount}
+                            </div>
+
+                            <div className="folder-card-actions">
+                              {isCoverOn && (
+                                <button
+                                  type="button"
+                                  className="folder-card-rename-btn"
+                                  title={lang === 'en' ? 'Customize cover' : 'カバー画像・図絵を設定'}
+                                  style={{ width: 'auto', padding: '0 5px', fontSize: '10px' }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCoverModalTarget({ path: cat.name, name: cat.shortName });
+                                    setCoverInputUrl(visualSettings.customCovers?.[cat.name] || visualSettings.customCovers?.[cat.shortName] || '');
+                                  }}
+                                >
+                                  🖼️
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                className="folder-card-prefix-btn folder-prefix-00-btn"
+                                title={
+                                  cat.shortName.startsWith('00_')
+                                    ? (lang === 'en' ? 'Remove "00_" prefix' : '「00_」を解除')
+                                    : (lang === 'en' ? 'Add "00_" prefix' : '「00_」を先頭に付与')
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTogglePrefix00(cat.name, cat.handle);
+                                }}
+                              >
+                                {cat.shortName.startsWith('00_') ? '00_✓' : '+00_'}
+                              </button>
+                              <button
+                                type="button"
+                                className="folder-card-rename-btn"
+                                title={lang === 'en' ? 'Rename this folder' : 'フォルダー名を変更'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenRenameFolderModal(cat.name, cat.handle);
+                                }}
+                              >
+                                <EditIcon />
+                              </button>
+                              <button
+                                type="button"
+                                className="folder-card-rename-btn"
+                                title={lang === 'en' ? 'Move this folder to another location' : 'このフォルダーを別の場所へ移動'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openMoveFolderDialog(cat.name);
+                                }}
+                              >
+                                <MoveIcon />
+                              </button>
+                              <button
+                                type="button"
+                                className="folder-card-delete-btn"
+                                title={lang === 'en' ? 'Delete this folder' : 'フォルダーを削除'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  deleteFolder(cat.name, cat.handle);
+                                }}
+                              >
+                                <DeleteIcon />
+                              </button>
+                              <span
+                                className="folder-card-open-arrow"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openExplorer(cat.name);
+                                }}
+                              >
+                                {lang === 'en' ? 'Open ➔' : '開く ➔'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
                 <div className="explorer-folders-grid">
                 {subCategories.map(cat => {
                 const isCoverOn = visualSettings.enabled;
@@ -2648,34 +3078,6 @@ export const FolderExplorer: React.FC = () => {
                             : (lang === 'en' ? '📁 Direct' : '📁 単一階層')}
                         </span>
                         <div className="folder-card-actions">
-                          {/* 前後移動ボタン（1クリックで左右・上下の並び替え） */}
-                          <div className="folder-card-reorder-btns" style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', marginRight: '3px' }}>
-                            <button
-                              type="button"
-                              className="folder-card-prefix-btn"
-                              title={lang === 'en' ? 'Move folder backward (left/up)' : 'このフォルダーを前へ（左/上へ）移動'}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleMoveFolder(cat.name, 'prev');
-                              }}
-                              style={{ padding: '0 5px', fontSize: '9.5px', height: '20px', lineHeight: '18px' }}
-                            >
-                              ◀
-                            </button>
-                            <button
-                              type="button"
-                              className="folder-card-prefix-btn"
-                              title={lang === 'en' ? 'Move folder forward (right/down)' : 'このフォルダーを次へ（右/下へ）移動'}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleMoveFolder(cat.name, 'next');
-                              }}
-                              style={{ padding: '0 5px', fontSize: '9.5px', height: '20px', lineHeight: '18px' }}
-                            >
-                              ▶
-                            </button>
-                          </div>
-
                           {isCardBg && (
                             <button
                               type="button"
@@ -2693,7 +3095,7 @@ export const FolderExplorer: React.FC = () => {
                           )}
                           <button
                             type="button"
-                            className="folder-card-prefix-btn"
+                            className="folder-card-prefix-btn folder-prefix-00-btn"
                             title={
                               cat.shortName.startsWith('00_')
                                 ? (lang === 'en' ? 'Remove "00_" prefix' : '「00_」を解除')
@@ -2755,6 +3157,7 @@ export const FolderExplorer: React.FC = () => {
                 );
               })}
                 </div>
+                )}
               </div>
                 {/* 工業デザイン調・上下の幅を伸縮できるリサイズハンドル */}
                 <div 
@@ -2775,8 +3178,12 @@ export const FolderExplorer: React.FC = () => {
         {renderFileOperationsBar()}
       </div>
 
-      {/* 04. スクロール領域（ファイルカード / リスト一覧のみが下部をスクロールする） */}
-      <div className="explorer-scroll-area" ref={scrollAreaRef} onScroll={handleScrollArea}>
+      {/* 04. スクロール領域（ファイルカード / リスト一覧） */}
+      <div
+        className={shouldPinSubDirs ? 'explorer-scroll-area' : 'explorer-unified-scroll-content'}
+        ref={shouldPinSubDirs ? scrollAreaRef : undefined}
+        onScroll={shouldPinSubDirs ? handleScrollArea : undefined}
+      >
         {/* 04-A. 検索時にフォルダー名がマッチしたサブカテゴリー一覧 */}
         {searchQueries.length > 0 && matchingSubCategories.length > 0 && (
           <section className="explorer-section">
@@ -3184,6 +3591,7 @@ export const FolderExplorer: React.FC = () => {
             )
           )}
         </section>
+      </div>
       </div>
 
       {/* 06. フォルダー名編集モーダル */}
