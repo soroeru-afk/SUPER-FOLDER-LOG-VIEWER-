@@ -430,12 +430,50 @@ export function sortFoldersHierarchically<T extends { name: string }>(
     }
   });
 
-  const isYearMonthName = (name: string) => /^\d{4}([-_./年]\d{1,2}月?)?$/.test(name.trim());
+  const isYearMonthName = (name: string) => isYearMonthFolderName(name);
   const isArchiveOrAiFolder = (name: string) => /過去ログ|アーカイブ|archive|agent|エージェント|ai/i.test(name);
 
   const sortNodes = (nodes: TreeNode[], parentName: string = '') => {
-    if (sortMode === 'custom') {
-      const orderList = customFolderOrders[parentName || '__root__'] || [];
+    const isSubLevel = parentName !== '';
+    const orderList = customFolderOrders[parentName || '__root__'] || [];
+
+    if (isSubLevel) {
+      if (orderList.length > 0) {
+        nodes.sort((a, b) => {
+          const idxA = orderList.indexOf(a.name);
+          const idxB = orderList.indexOf(b.name);
+          const posA = idxA >= 0 ? idxA : 999999;
+          const posB = idxB >= 0 ? idxB : 999999;
+          if (posA !== posB) return posA - posB;
+          const shortA = a.name.split('/').pop() || a.name;
+          const shortB = b.name.split('/').pop() || b.name;
+          const isDateA = isYearMonthName(shortA);
+          const isDateB = isYearMonthName(shortB);
+          if (isDateA && isDateB) return shortB.localeCompare(shortA, undefined, { numeric: true });
+          if (isDateA && !isDateB) return -1;
+          if (!isDateA && isDateB) return 1;
+          return shortA.localeCompare(shortB, 'ja', { numeric: true });
+        });
+      } else {
+        nodes.sort((a, b) => {
+          const shortA = a.name.split('/').pop() || a.name;
+          const shortB = b.name.split('/').pop() || b.name;
+          const isDateA = isYearMonthName(shortA);
+          const isDateB = isYearMonthName(shortB);
+          if (isDateA && isDateB) {
+            if (sortMode === 'date') {
+              return sortDirection === 'desc'
+                ? shortB.localeCompare(shortA, undefined, { numeric: true })
+                : shortA.localeCompare(shortB, undefined, { numeric: true });
+            }
+            return shortB.localeCompare(shortA, undefined, { numeric: true });
+          }
+          if (isDateA && !isDateB) return -1;
+          if (!isDateA && isDateB) return 1;
+          return shortA.localeCompare(shortB, 'ja', { numeric: true });
+        });
+      }
+    } else if (sortMode === 'custom') {
       if (orderList.length > 0) {
         nodes.sort((a, b) => {
           const idxA = orderList.indexOf(a.name);
@@ -535,4 +573,71 @@ export function sortFoldersHierarchically<T extends { name: string }>(
 
   return result;
 }
+
+export function isYearMonthFolderName(name: string): boolean {
+  return /^\d{4}([-_./年]\d{1,2}月?)?$/.test((name || '').trim());
+}
+
+export function stripFolderNumberPrefix(shortName: string): string {
+  const trimmed = (shortName || '').trim();
+  if (!trimmed || isYearMonthFolderName(trimmed)) return trimmed;
+  const stripped = trimmed.replace(/^\d{1,4}[_.\-]\s*/, '').trim();
+  return stripped || trimmed;
+}
+
+export function formatSubcategoryDisplayName(shortName: string, oneBasedIndex: number): string {
+  if (!shortName || isYearMonthFolderName(shortName)) return shortName;
+  const numStr = String(Math.max(1, oneBasedIndex)).padStart(2, '0');
+  const coreName = stripFolderNumberPrefix(shortName);
+  return `${numStr}_${coreName}`;
+}
+
+export function computeFolderDisplayNames(sortedFolders: { name: string }[]): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!sortedFolders || sortedFolders.length === 0) return map;
+
+  const siblingsByParent = new Map<string, string[]>();
+  const seen = new Set<string>();
+
+  sortedFolders.forEach(f => {
+    if (!f?.name || seen.has(f.name)) return;
+    seen.add(f.name);
+    const parts = f.name.split('/');
+    if (parts.length <= 1) {
+      map.set(f.name, f.name);
+      return;
+    }
+    const parent = parts.slice(0, -1).join('/');
+    if (!siblingsByParent.has(parent)) siblingsByParent.set(parent, []);
+    siblingsByParent.get(parent)!.push(f.name);
+  });
+
+  siblingsByParent.forEach((childPaths) => {
+    let seq = 0;
+    childPaths.forEach(fullPath => {
+      const shortName = fullPath.split('/').pop() || fullPath;
+      if (isYearMonthFolderName(shortName)) {
+        map.set(fullPath, shortName);
+      } else {
+        seq += 1;
+        map.set(fullPath, formatSubcategoryDisplayName(shortName, seq));
+      }
+    });
+  });
+
+  return map;
+}
+
+export function formatFolderDisplayPath(fullPath: string, displayNames: Map<string, string>): string {
+  if (!fullPath) return '';
+  const parts = fullPath.split('/');
+  if (parts.length <= 1) return displayNames.get(fullPath) || fullPath;
+  return parts
+    .map((part, idx) => {
+      const subPath = parts.slice(0, idx + 1).join('/');
+      return displayNames.get(subPath) || part;
+    })
+    .join('/');
+}
+
 

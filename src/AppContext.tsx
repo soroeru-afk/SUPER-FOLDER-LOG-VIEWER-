@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo, ReactNode } from 'react';
 import { FileObj, PhysicalFolder, CategoryObj } from './types';
-import { loadFolderHandle, saveFolderHandle, saveFallbackData, loadFallbackData, parseFilename, loadFileMetaCache, saveFileMetaCache, loadRecentFileContents, saveRecentFileContent, makeFileContentCacheKey, CachedFileMeta, isImageFilename, isSupportedFilename, downloadFileBlob, sortFoldersHierarchically } from './utils';
+import { loadFolderHandle, saveFolderHandle, saveFallbackData, loadFallbackData, parseFilename, loadFileMetaCache, saveFileMetaCache, loadRecentFileContents, saveRecentFileContent, makeFileContentCacheKey, CachedFileMeta, isImageFilename, isSupportedFilename, downloadFileBlob, sortFoldersHierarchically, computeFolderDisplayNames, isYearMonthFolderName } from './utils';
 import { THEMES, getPaperSettingsForTheme, setPaperModeForTheme, setPaperColorForTheme, getMainBgWhiteForTheme, setMainBgWhiteForTheme } from './theme';
 import { applySettingsToDOM } from './settingsSync';
 import { migrateFolderVisualSettings } from './folderVisuals';
@@ -76,6 +76,8 @@ export interface AppState {
   customFolderOrders: Record<string, string[]>;
   saveFolderCustomFolderOrder: (parentKey: string, folderNames: string[]) => void;
   resetFolderCustomFolderOrder: (parentKey: string) => void;
+  moveFolderOrder: (folderPath: string, direction: 'up' | 'down' | 'top' | 'bottom') => void;
+  folderDisplayNames: Map<string, string>;
   openFolder: () => Promise<void>;
   reopenFolder: () => Promise<void>;
   refreshFolder: () => Promise<void>;
@@ -560,6 +562,83 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     syncMetaRef.current = nextMeta;
     saveSyncMetadata(nextMeta);
     scheduleSyncOrdersAndMarksToDisk();
+  };
+
+  const prependSubcategoryOrder = (parentPath: string | null, fullPath: string) => {
+    if (!parentPath || !fullPath) return;
+    const shortName = fullPath.split('/').pop() || fullPath;
+    if (isYearMonthFolderName(shortName)) return;
+
+    const existingSiblings = sortFoldersHierarchically(
+      physicalFoldersRef.current.filter(pf => {
+        const pfParts = pf.name.split('/');
+        const pfParent = pfParts.length > 1 ? pfParts.slice(0, -1).join('/') : '';
+        return pfParent === parentPath;
+      }),
+      sortMode,
+      sortDirection,
+      customFolderOrdersRef.current
+    ).map(pf => pf.name);
+
+    const dateSiblings = existingSiblings.filter(n => isYearMonthFolderName(n.split('/').pop() || n));
+    const regularSiblings = existingSiblings.filter(n => !isYearMonthFolderName(n.split('/').pop() || n) && n !== fullPath);
+    const nextOrder = [...dateSiblings, fullPath, ...regularSiblings];
+    saveFolderCustomFolderOrder(parentPath, nextOrder);
+  };
+
+  const moveFolderOrder = (folderPath: string, direction: 'up' | 'down' | 'top' | 'bottom') => {
+    if (!folderPath) return;
+    const parts = folderPath.split('/');
+    const parentPath = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
+    const parentKey = parentPath || '__root__';
+    const shortName = parts[parts.length - 1];
+    if (parentPath && isYearMonthFolderName(shortName)) return;
+
+    const directSiblings = sortFoldersHierarchically(
+      physicalFoldersRef.current.filter(pf => {
+        const pfParts = pf.name.split('/');
+        const pfParent = pfParts.length > 1 ? pfParts.slice(0, -1).join('/') : '';
+        return pfParent === parentPath;
+      }),
+      sortMode,
+      sortDirection,
+      customFolderOrdersRef.current
+    );
+
+    const dateSiblings = parentPath
+      ? directSiblings.filter(s => isYearMonthFolderName(s.name.split('/').pop() || s.name))
+      : [];
+    const movableSiblings = parentPath
+      ? directSiblings.filter(s => !isYearMonthFolderName(s.name.split('/').pop() || s.name))
+      : directSiblings;
+
+    const idx = movableSiblings.findIndex(s => s.name === folderPath);
+    if (idx < 0) return;
+
+    const reordered = [...movableSiblings];
+    if (direction === 'up' && idx > 0) {
+      const tmp = reordered[idx - 1];
+      reordered[idx - 1] = reordered[idx];
+      reordered[idx] = tmp;
+    } else if (direction === 'down' && idx < reordered.length - 1) {
+      const tmp = reordered[idx + 1];
+      reordered[idx + 1] = reordered[idx];
+      reordered[idx] = tmp;
+    } else if (direction === 'top' && idx > 0) {
+      const [item] = reordered.splice(idx, 1);
+      reordered.unshift(item);
+    } else if (direction === 'bottom' && idx < reordered.length - 1) {
+      const [item] = reordered.splice(idx, 1);
+      reordered.push(item);
+    } else {
+      return;
+    }
+
+    const nextOrder = [...dateSiblings.map(s => s.name), ...reordered.map(s => s.name)];
+    saveFolderCustomFolderOrder(parentKey, nextOrder);
+    if (!parentPath && sortMode !== 'custom') {
+      setSortMode('custom');
+    }
   };
 
   const [viewMode, setViewMode] = useState<'reader' | 'explorer'>('explorer');
@@ -2831,9 +2910,15 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
     if (!folderName) return;
     try {
       const trimmed = folderName.trim();
-      const nh = await getDirectoryHandleByPath(dirHandle, trimmed, true);
+      const parts = trimmed.split('/').filter(Boolean);
+      const normalizedPath = parts.join('/');
+      if (parts.length > 1 && !physicalFoldersRef.current.some(pf => pf.name === normalizedPath)) {
+        const parentPath = parts.slice(0, -1).join('/');
+        prependSubcategoryOrder(parentPath, normalizedPath);
+      }
+      const nh = await getDirectoryHandleByPath(dirHandle, normalizedPath, true);
       const files = isBulk ? Array.from(selectedFileMap.values()) : (currentFileObj ? [currentFileObj] : []);
-      await execBulkMove(files, nh, trimmed);
+      await execBulkMove(files, nh, normalizedPath);
     } catch(e: any) { alert(e.message); }
   };
 
@@ -4027,6 +4112,9 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
         showToast(lang === 'en' ? 'Folder already exists' : '同じフォルダーが既に存在します', 'warn');
         return false;
       }
+      if (targetParent) {
+        prependSubcategoryOrder(targetParent, fullPath);
+      }
       const updatedFolders = [...physicalFolders, { name: fullPath, handle: null }];
       setPhysicalFolders(updatedFolders);
       const merged = buildAllFiles(rawFiles, fileShortcutsRef.current, updatedFolders);
@@ -4044,9 +4132,13 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
     }
 
     try {
+      const alreadyExists = physicalFoldersRef.current.some(p => p.name === fullPath);
       if (targetParent) {
         const parentHandle = await getDirectoryHandleByPath(dirHandle, targetParent, true);
         await parentHandle.getDirectoryHandle(trimmed, { create: true });
+        if (!alreadyExists) {
+          prependSubcategoryOrder(targetParent, fullPath);
+        }
       } else {
         await dirHandle.getDirectoryHandle(trimmed, { create: true });
       }
@@ -4256,6 +4348,16 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
 
   window.__draggedFiles = isSelectMode ? Array.from(selectedFileMap.values()) : (currentFileObj ? [currentFileObj] : null);
 
+  const sortedPhysicalFoldersForDisplay = useMemo(() => {
+    const base = physicalFolders.length > 0 ? physicalFolders : allCategories;
+    return sortFoldersHierarchically(base, sortMode, sortDirection, customFolderOrders);
+  }, [physicalFolders, allCategories, sortMode, sortDirection, customFolderOrders]);
+
+  const folderDisplayNames = useMemo(
+    () => computeFolderDisplayNames(sortedPhysicalFoldersForDisplay),
+    [sortedPhysicalFoldersForDisplay]
+  );
+
   return (
     <AppContext.Provider value={{
       dirHandle, isFallbackMode, allFiles, allCategories, physicalFolders, searchQueries,
@@ -4264,6 +4366,7 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
       sortMode, sortDirection, setSortMode, setSortDirection,
       customFileOrders, saveFolderCustomOrder, resetFolderCustomOrder,
       customFolderOrders, saveFolderCustomFolderOrder, resetFolderCustomFolderOrder,
+      moveFolderOrder, folderDisplayNames,
       viewMode, setViewMode, explorerCategory, setExplorerCategory, openExplorer,
       canGoBack, canGoForward, goBack, goForward, goBackExplorer, goForwardExplorer,
       openFolder, reopenFolder, refreshFolder, setSearchQuery, clearSearch, removeSearchQuery,

@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useAppContext } from '../AppContext';
 import { FileObj } from '../types';
-import { highlightText, escHtml, highlightTextSafe, isImageFilename } from '../utils';
+import { highlightText, escHtml, highlightTextSafe, isImageFilename, isYearMonthFolderName, formatSubcategoryDisplayName, formatFolderDisplayPath } from '../utils';
 import { ImageThumbnail } from './ImageThumbnail';
 import { FolderIcon, FoldersStackIcon, MoveIcon, DeleteIcon, EditIcon, ImageIcon, SunOutlineIcon, ShuffleIcon, UploadIcon, CopyIcon, ShortcutIcon, UnlinkIcon } from './Icons';
 import { 
@@ -37,6 +37,7 @@ export const FolderExplorer: React.FC = () => {
     customFolderOrders,
     saveFolderCustomFolderOrder,
     resetFolderCustomFolderOrder,
+    folderDisplayNames,
     fileMarks,
     setBulkFileMarks,
     markColors,
@@ -493,36 +494,29 @@ export const FolderExplorer: React.FC = () => {
     });
 
     // ソート処理
-    if (sortMode === 'custom') {
-      const parentKey = explorerCategory || '__root__';
-      const orderList = customFolderOrders[parentKey] || [];
-      if (orderList.length > 0) {
-        subsWithCount.sort((a, b) => {
-          const idxA = orderList.indexOf(a.name);
-          const idxB = orderList.indexOf(b.name);
-          const posA = idxA >= 0 ? idxA : 999999;
-          const posB = idxB >= 0 ? idxB : 999999;
-          if (posA !== posB) return posA - posB;
-          return a.shortName.localeCompare(b.shortName, 'ja', { numeric: true });
-        });
-        return subsWithCount;
-      }
-    }
-
-    const isYearMonth = (name: string) => /^\d{4}([-_./年]\d{1,2}月?)?$/.test(name.trim());
-    const isArchive = /過去ログ|アーカイブ|archive|agent|エージェント|ai/i.test(explorerCategory || '');
+    const isYearMonth = (name: string) => isYearMonthFolderName(name);
 
     // 1. トップページ（ALL DATA 直下）の場合:
-    // サイドバーと同じ並び順（allCategoriesの登録順）を基準にし、00_AIエージェント専用が最上位に来るようにする
     if (!explorerCategory) {
-      if (sortMode === 'name') {
+      if (sortMode === 'custom') {
+        const orderList = customFolderOrders['__root__'] || [];
+        if (orderList.length > 0) {
+          subsWithCount.sort((a, b) => {
+            const idxA = orderList.indexOf(a.name);
+            const idxB = orderList.indexOf(b.name);
+            const posA = idxA >= 0 ? idxA : 999999;
+            const posB = idxB >= 0 ? idxB : 999999;
+            if (posA !== posB) return posA - posB;
+            return a.shortName.localeCompare(b.shortName, 'ja', { numeric: true });
+          });
+        }
+      } else if (sortMode === 'name') {
         subsWithCount.sort((a, b) => {
           return sortDirection === 'asc'
             ? a.shortName.localeCompare(b.shortName, 'ja', { numeric: true })
             : b.shortName.localeCompare(a.shortName, 'ja', { numeric: true });
         });
       } else {
-        // デフォルト（日付順モード時）: サイドバーのトップ階層と完全に同一の並び順（allCategoriesのインデックス順）
         const catOrderMap = new Map<string, number>();
         allCategories.forEach((c, idx) => catOrderMap.set(c.name, idx));
         subsWithCount.sort((a, b) => {
@@ -531,40 +525,60 @@ export const FolderExplorer: React.FC = () => {
           return idxA - idxB;
         });
       }
-      return subsWithCount;
+      return subsWithCount.map(sub => ({
+        ...sub,
+        displayShortName: sub.shortName
+      }));
     }
 
-    // 2. サブフォルダー配下の場合（年月フォルダやアーカイブ等）
-    subsWithCount.sort((a, b) => {
-      const isDateA = isYearMonth(a.shortName);
-      const isDateB = isYearMonth(b.shortName);
+    // 2. サブフォルダー配下の場合: customFolderOrders があればソートモードに関わらず常に固定順を維持
+    const subOrderList = customFolderOrders[explorerCategory] || [];
+    if (subOrderList.length > 0) {
+      subsWithCount.sort((a, b) => {
+        const idxA = subOrderList.indexOf(a.name);
+        const idxB = subOrderList.indexOf(b.name);
+        const posA = idxA >= 0 ? idxA : 999999;
+        const posB = idxB >= 0 ? idxB : 999999;
+        if (posA !== posB) return posA - posB;
+        const isDateA = isYearMonth(a.shortName);
+        const isDateB = isYearMonth(b.shortName);
+        if (isDateA && isDateB) return b.shortName.localeCompare(a.shortName, undefined, { numeric: true });
+        if (isDateA && !isDateB) return -1;
+        if (!isDateA && isDateB) return 1;
+        return a.shortName.localeCompare(b.shortName, 'ja', { numeric: true });
+      });
+    } else {
+      subsWithCount.sort((a, b) => {
+        const isDateA = isYearMonth(a.shortName);
+        const isDateB = isYearMonth(b.shortName);
 
-      // 年月フォルダー同士（2026-11, 2026-10等）は、メインが名前順でも常に最新月が上（降順）を固定
-      if (isDateA && isDateB) {
-        if (sortMode === 'date') {
-          return sortDirection === 'desc'
-            ? b.shortName.localeCompare(a.shortName, undefined, { numeric: true })
-            : a.shortName.localeCompare(b.shortName, undefined, { numeric: true });
-        } else {
+        if (isDateA && isDateB) {
+          if (sortMode === 'date') {
+            return sortDirection === 'desc'
+              ? b.shortName.localeCompare(a.shortName, undefined, { numeric: true })
+              : a.shortName.localeCompare(b.shortName, undefined, { numeric: true });
+          }
           return b.shortName.localeCompare(a.shortName, undefined, { numeric: true });
         }
-      }
-      if (isDateA && !isDateB) return -1;
-      if (!isDateA && isDateB) return 1;
+        if (isDateA && !isDateB) return -1;
+        if (!isDateA && isDateB) return 1;
 
-      if (sortMode === 'date') {
-        return sortDirection === 'desc'
-          ? b.shortName.localeCompare(a.shortName, 'ja', { numeric: true })
-          : a.shortName.localeCompare(b.shortName, 'ja', { numeric: true });
-      } else {
-        return sortDirection === 'asc'
-          ? a.shortName.localeCompare(b.shortName, 'ja', { numeric: true })
-          : b.shortName.localeCompare(a.shortName, 'ja', { numeric: true });
+        return a.shortName.localeCompare(b.shortName, 'ja', { numeric: true });
+      });
+    }
+
+    let seq = 0;
+    return subsWithCount.map(sub => {
+      if (isYearMonth(sub.shortName)) {
+        return { ...sub, displayShortName: sub.shortName };
       }
+      seq += 1;
+      return {
+        ...sub,
+        displayShortName: folderDisplayNames.get(sub.name) || formatSubcategoryDisplayName(sub.shortName, seq)
+      };
     });
-
-    return subsWithCount;
-  }, [allCategories, allFiles, explorerCategory, sortMode, sortDirection, customFolderOrders, showImageFiles]);
+  }, [allCategories, allFiles, explorerCategory, sortMode, sortDirection, customFolderOrders, folderDisplayNames, showImageFiles]);
 
   const shouldPinSubDirs = subDirsCustomHeight !== null || isSubDirsCollapsed || subCategories.length === 0;
 
@@ -810,10 +824,11 @@ export const FolderExplorer: React.FC = () => {
         recursiveFiles = recursiveFiles.filter(f => !isImageFilename(f.filename));
       }
       if (recursiveFiles.length > 0) {
+        const displayPath = formatFolderDisplayPath(cat.name, folderDisplayNames);
         groups.push({
           category: cat.name,
-          label: cat.name.replace(/\//g, ' > '),
-          shortName: cat.name.split('/').pop() || cat.name,
+          label: displayPath.replace(/\//g, ' > '),
+          shortName: folderDisplayNames.get(cat.name) || (cat.name.split('/').pop() || cat.name),
           files: sortFileList(catFiles, cat.name),
           totalCount: recursiveFiles.length
         });
@@ -821,7 +836,7 @@ export const FolderExplorer: React.FC = () => {
     });
 
     return groups;
-  }, [allCategories, allFiles, explorerCategory, sortMode, sortDirection, customFileOrders, showImageFiles]);
+  }, [allCategories, allFiles, explorerCategory, sortMode, sortDirection, customFileOrders, folderDisplayNames, showImageFiles]);
 
   // 画面に表示するアクティブなファイル群（一括選択・並び替え用）
   const activeDisplayedFiles = useMemo(() => {
@@ -951,7 +966,7 @@ export const FolderExplorer: React.FC = () => {
 
     const newOrder = reordered.map(c => c.name);
     saveFolderCustomFolderOrder(parentKey, newOrder);
-    if (sortMode !== 'custom') {
+    if (!explorerCategory && sortMode !== 'custom') {
       setSortMode('custom');
     }
   };
@@ -991,7 +1006,7 @@ export const FolderExplorer: React.FC = () => {
 
       const newOrder = updated.map(c => c.name);
       saveFolderCustomFolderOrder(parentKey, newOrder);
-      if (sortMode !== 'custom') {
+      if (!explorerCategory && sortMode !== 'custom') {
         setSortMode('custom');
       }
     }
@@ -1955,6 +1970,7 @@ export const FolderExplorer: React.FC = () => {
             {breadcrumbs.map((crumb, idx) => {
               const fullPath = breadcrumbs.slice(0, idx + 1).join('/');
               const isLast = idx === breadcrumbs.length - 1;
+              const displayCrumb = folderDisplayNames.get(fullPath) || crumb;
               return (
                 <React.Fragment key={fullPath}>
                   <span className="explorer-crumb-sep">›</span>
@@ -1963,7 +1979,7 @@ export const FolderExplorer: React.FC = () => {
                     onClick={() => openExplorer(fullPath)}
                     disabled={isLast}
                   >
-                    {crumb}
+                    {displayCrumb}
                   </button>
                 </React.Fragment>
               );
@@ -1979,21 +1995,23 @@ export const FolderExplorer: React.FC = () => {
             {/* 現在開いているフォルダーの名前変更ボタン */}
             {explorerCategory && (
               <>
-                <button 
-                  className="explorer-btn" 
-                  onClick={() => {
-                    const found = physicalFolders.find(p => p.name === explorerCategory);
-                    handleTogglePrefix00(explorerCategory, found?.handle);
-                  }} 
-                  title={
-                    explorerCategory.split('/').pop()?.startsWith('00_')
-                      ? (lang === 'en' ? 'Remove "00_" prefix' : '先頭の「00_」を外す')
-                      : (lang === 'en' ? 'Add "00_" prefix to folder name' : 'フォルダー名の先頭に「00_」を付与')
-                  }
-                  style={{ fontFamily: 'var(--font-mono, monospace)' }}
-                >
-                  {explorerCategory.split('/').pop()?.startsWith('00_') ? '↩ 00_解除' : '＋ 00_付与'}
-                </button>
+                {!explorerCategory.includes('/') && (
+                  <button 
+                    className="explorer-btn" 
+                    onClick={() => {
+                      const found = physicalFolders.find(p => p.name === explorerCategory);
+                      handleTogglePrefix00(explorerCategory, found?.handle);
+                    }} 
+                    title={
+                      explorerCategory.split('/').pop()?.startsWith('00_')
+                        ? (lang === 'en' ? 'Remove "00_" prefix' : '先頭の「00_」を外す')
+                        : (lang === 'en' ? 'Add "00_" prefix to folder name' : 'フォルダー名の先頭に「00_」を付与')
+                    }
+                    style={{ fontFamily: 'var(--font-mono, monospace)' }}
+                  >
+                    {explorerCategory.split('/').pop()?.startsWith('00_') ? '↩ 00_解除' : '＋ 00_付与'}
+                  </button>
+                )}
                 <button 
                   className="explorer-btn" 
                   onClick={() => {
@@ -2531,16 +2549,18 @@ export const FolderExplorer: React.FC = () => {
                         <span>{lang === 'en' ? 'Move Selected...' : '一括移動...'}</span>
                       </button>
 
-                      {/* 00_ 一括切替 */}
-                      <button
-                        type="button"
-                        className="explorer-bulk-tool-btn"
-                        disabled={selectedFolderPaths.size === 0}
-                        onClick={handleBulkTogglePrefix00}
-                        title={lang === 'en' ? 'Toggle "00_" prefix on selected folders' : '選択したフォルダーの先頭「00_」を一括付与/解除'}
-                      >
-                        <span>00_ 一括切替</span>
-                      </button>
+                      {/* 00_ 一括切替（最上位階層のみ） */}
+                      {!explorerCategory && (
+                        <button
+                          type="button"
+                          className="explorer-bulk-tool-btn"
+                          disabled={selectedFolderPaths.size === 0}
+                          onClick={handleBulkTogglePrefix00}
+                          title={lang === 'en' ? 'Toggle "00_" prefix on selected folders' : '選択したフォルダーの先頭「00_」を一括付与/解除'}
+                        >
+                          <span>00_ 一括切替</span>
+                        </button>
+                      )}
 
                       {/* 一括削除ボタン */}
                       <button
@@ -2740,8 +2760,8 @@ export const FolderExplorer: React.FC = () => {
                               </div>
                             )}
 
-                            <div className="folder-list-name" title={cat.shortName}>
-                              {cat.shortName}
+                            <div className="folder-list-name" title={cat.displayShortName}>
+                              {cat.displayShortName}
                             </div>
                           </div>
 
@@ -2773,21 +2793,23 @@ export const FolderExplorer: React.FC = () => {
                                 </button>
                               )}
 
-                              <button
-                                type="button"
-                                className="folder-card-prefix-btn folder-prefix-00-btn"
-                                title={
-                                  cat.shortName.startsWith('00_')
-                                    ? (lang === 'en' ? 'Remove "00_" prefix' : '「00_」を解除')
-                                    : (lang === 'en' ? 'Add "00_" prefix' : '「00_」を先頭に付与')
-                                }
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleTogglePrefix00(cat.name, cat.handle);
-                                }}
-                              >
-                                {cat.shortName.startsWith('00_') ? '00_✓' : '+00_'}
-                              </button>
+                              {!explorerCategory && (
+                                <button
+                                  type="button"
+                                  className="folder-card-prefix-btn folder-prefix-00-btn"
+                                  title={
+                                    cat.shortName.startsWith('00_')
+                                      ? (lang === 'en' ? 'Remove "00_" prefix' : '「00_」を解除')
+                                      : (lang === 'en' ? 'Add "00_" prefix' : '「00_」を先頭に付与')
+                                  }
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleTogglePrefix00(cat.name, cat.handle);
+                                  }}
+                                >
+                                  {cat.shortName.startsWith('00_') ? '00_✓' : '+00_'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="folder-card-rename-btn"
@@ -3063,8 +3085,8 @@ export const FolderExplorer: React.FC = () => {
                         <div className="folder-card-icon-wrap">
                           <FolderIcon size={20} />
                         </div>
-                        <div className="folder-card-name" title={cat.shortName}>
-                          {cat.shortName}
+                        <div className="folder-card-name" title={cat.displayShortName}>
+                          {cat.displayShortName}
                         </div>
                         <div className="folder-card-count" title={`${cat.totalCount} files`}>
                           {cat.totalCount}
@@ -3093,21 +3115,23 @@ export const FolderExplorer: React.FC = () => {
                               🖼️
                             </button>
                           )}
-                          <button
-                            type="button"
-                            className="folder-card-prefix-btn folder-prefix-00-btn"
-                            title={
-                              cat.shortName.startsWith('00_')
-                                ? (lang === 'en' ? 'Remove "00_" prefix' : '「00_」を解除')
-                                : (lang === 'en' ? 'Add "00_" prefix' : '「00_」を先頭に付与')
-                            }
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleTogglePrefix00(cat.name, cat.handle);
-                            }}
-                          >
-                            {cat.shortName.startsWith('00_') ? '00_✓' : '+00_'}
-                          </button>
+                          {!explorerCategory && (
+                            <button
+                              type="button"
+                              className="folder-card-prefix-btn folder-prefix-00-btn"
+                              title={
+                                cat.shortName.startsWith('00_')
+                                  ? (lang === 'en' ? 'Remove "00_" prefix' : '「00_」を解除')
+                                  : (lang === 'en' ? 'Add "00_" prefix' : '「00_」を先頭に付与')
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleTogglePrefix00(cat.name, cat.handle);
+                              }}
+                            >
+                              {cat.shortName.startsWith('00_') ? '00_✓' : '+00_'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="folder-card-rename-btn"

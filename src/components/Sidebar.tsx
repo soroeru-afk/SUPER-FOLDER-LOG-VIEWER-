@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAppContext } from '../AppContext';
 import { SearchIcon, FolderIcon, FoldersStackIcon, RefreshIcon, HighlightIcon, SettingsIcon, ExternalLinkIcon, SolidSeriesIcon, SideChangeIcon, ImageIcon, MoveIcon, DeleteIcon } from './Icons';
 import { FileObj } from '../types';
-import { highlightText, escHtml, isImageFilename } from '../utils';
+import { highlightText, escHtml, isImageFilename, isYearMonthFolderName } from '../utils';
 import { ImageThumbnail } from './ImageThumbnail';
 import { FileMarkIcon, MarkOutlineIcon, MarkPickerGrid, getMarkDef } from '../fileMarks';
 
@@ -21,6 +21,7 @@ export const Sidebar = () => {
     lang, setLang, t,
     sortMode, sortDirection, setSortMode, setSortDirection,
     customFolderOrders,
+    moveFolderOrder, folderDisplayNames,
     fileMarks, setBulkFileMarks, markColors, isResuming, pendingResumeHandle, resumeSavedFolder,
     openExplorer, explorerCategory, viewMode, setViewMode,
     canGoBack, canGoForward, goBack, goForward,
@@ -31,6 +32,7 @@ export const Sidebar = () => {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [isAddMode, setIsAddMode] = useState(false);
+  const [isFolderEditMode, setIsFolderEditMode] = useState(false);
   const [bulkMarkOpen, setBulkMarkOpen] = useState(false);
   const bulkMarkRef = useRef<HTMLDivElement>(null);
 
@@ -301,7 +303,18 @@ export const Sidebar = () => {
     );
   };
 
-  const renderCategoryGroup = (label: string, icon: React.ReactNode, files: FileObj[], groupKey: string, badge: string | null, isDefaultOpen: boolean, depth: number = 0, childrenGroups?: React.ReactNode, totalCount?: number) => {
+  const renderCategoryGroup = (
+    label: string,
+    icon: React.ReactNode,
+    files: FileObj[],
+    groupKey: string,
+    badge: string | null,
+    isDefaultOpen: boolean,
+    depth: number = 0,
+    childrenGroups?: React.ReactNode,
+    totalCount?: number,
+    reorderInfo?: { canMoveUp: boolean; canMoveDown: boolean; onMoveUp: () => void; onMoveDown: () => void }
+  ) => {
     let isOpen = categoryOpenState[groupKey] ?? isDefaultOpen;
     if (searchQueries.length > 0) isOpen = true;
 
@@ -342,47 +355,134 @@ export const Sidebar = () => {
           }}
         >
           {icon && <span className="category-icon" style={{ opacity: depth > 0 ? 0.7 : 1 }}>{icon}</span>}
-          <span className="category-name">{label}</span>
+          <span className="category-name" title={label}>{label}</span>
           {badge && <span className="today-badge">{badge}</span>}
-          {targetCatName && targetCatName !== '__root_direct__' && isAddMode && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: 'auto', marginRight: '6px' }}>
-              <span 
-                className="new-file-btn"
-                title={lang === 'en' ? 'Move Folder' : 'フォルダーを移動'}
-                onClick={(e) => { e.stopPropagation(); openMoveFolderDialog(targetCatName); }}
-                style={{
-                  background: 'var(--sb-item-hover)', border: '1px solid var(--sb-border)', color: 'var(--sb-text)',
-                  width: '18px', height: '18px', borderRadius: '0px', display: 'flex',
-                  alignItems: 'center', justifyContent: 'center', fontSize: '10px'
-                }}
-              >
-                <MoveIcon />
-              </span>
-              <span 
-                className="new-file-btn"
-                title={lang === 'en' ? 'Delete Folder' : 'フォルダーを削除'}
-                onClick={(e) => { e.stopPropagation(); deleteFolder(targetCatName, targetHandle); }}
-                style={{
-                  background: 'var(--sb-item-hover)', border: '1px solid var(--sb-border)', color: '#EF4444',
-                  width: '18px', height: '18px', borderRadius: '0px', display: 'flex',
-                  alignItems: 'center', justifyContent: 'center', fontSize: '10px'
-                }}
-              >
-                <DeleteIcon />
-              </span>
-              <span 
-                className="new-file-btn"
-                title={t.main.newFilePrompt}
-                onClick={(e) => { e.stopPropagation(); openNewFileDialog(targetCatName); }}
-                style={{
-                  background: 'var(--sb-accent)', color: '#fff',
-                  width: '18px', height: '18px', borderRadius: '0px', display: 'flex',
-                  alignItems: 'center', justifyContent: 'center', fontSize: '12px'
-                }}
-              >＋</span>
+          {targetCatName && targetCatName !== '__root_direct__' && (isAddMode || isFolderEditMode) && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: 'auto', marginRight: '6px', flexShrink: 0 }}>
+              {isFolderEditMode && (
+                <>
+                  <span 
+                    className="new-file-btn"
+                    title={lang === 'en' ? 'Move Folder' : 'フォルダーを移動'}
+                    onClick={(e) => { e.stopPropagation(); openMoveFolderDialog(targetCatName); }}
+                    style={{
+                      background: 'var(--sb-item-hover)', border: '1px solid var(--sb-border)', color: 'var(--sb-text)',
+                      width: '18px', height: '18px', borderRadius: '0px', display: 'flex',
+                      alignItems: 'center', justifyContent: 'center', fontSize: '10px'
+                    }}
+                  >
+                    <MoveIcon />
+                  </span>
+                  <span 
+                    className="new-file-btn"
+                    title={lang === 'en' ? 'Delete Folder' : 'フォルダーを削除'}
+                    onClick={(e) => { e.stopPropagation(); deleteFolder(targetCatName, targetHandle); }}
+                    style={{
+                      background: 'var(--sb-item-hover)', border: '1px solid var(--sb-border)', color: '#EF4444',
+                      width: '18px', height: '18px', borderRadius: '0px', display: 'flex',
+                      alignItems: 'center', justifyContent: 'center', fontSize: '10px'
+                    }}
+                  >
+                    <DeleteIcon />
+                  </span>
+                </>
+              )}
+              {isAddMode && (
+                <span 
+                  className="new-file-btn"
+                  title={t.main.newFilePrompt}
+                  onClick={(e) => { e.stopPropagation(); openNewFileDialog(targetCatName); }}
+                  style={{
+                    background: 'var(--sb-accent)', color: '#fff',
+                    width: '18px', height: '18px', borderRadius: '0px', display: 'flex',
+                    alignItems: 'center', justifyContent: 'center', fontSize: '12px'
+                  }}
+                >＋</span>
+              )}
             </span>
           )}
-          <span className="category-count" style={{ marginLeft: (targetCatName && isAddMode) ? '0' : 'auto' }}>{totalCount !== undefined ? totalCount : files.length}</span>
+          <span
+            className="category-count"
+            style={{
+              marginLeft: (targetCatName && targetCatName !== '__root_direct__' && (isAddMode || isFolderEditMode)) ? '0' : 'auto',
+              minWidth: '24px',
+              textAlign: 'right',
+              fontVariantNumeric: 'tabular-nums',
+              flexShrink: 0
+            }}
+          >
+            {totalCount !== undefined ? totalCount : files.length}
+          </span>
+          {isCategory && isFolderEditMode && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: '2px',
+                width: '36px',
+                marginLeft: '4px',
+                flexShrink: 0
+              }}
+            >
+              {reorderInfo && (
+                <>
+                  <span
+                    role="button"
+                    aria-disabled={!reorderInfo.canMoveUp}
+                    title={lang === 'en' ? 'Move subcategory up' : '1つ上へ移動'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (reorderInfo.canMoveUp) reorderInfo.onMoveUp();
+                    }}
+                    style={{
+                      background: 'var(--sb-item-hover)',
+                      border: '1px solid var(--sb-border)',
+                      color: 'var(--sb-text)',
+                      width: '17px',
+                      height: '17px',
+                      borderRadius: '0px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '10px',
+                      lineHeight: 1,
+                      cursor: reorderInfo.canMoveUp ? 'pointer' : 'not-allowed',
+                      opacity: reorderInfo.canMoveUp ? 1 : 0.3
+                    }}
+                  >
+                    ↑
+                  </span>
+                  <span
+                    role="button"
+                    aria-disabled={!reorderInfo.canMoveDown}
+                    title={lang === 'en' ? 'Move subcategory down' : '1つ下へ移動'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (reorderInfo.canMoveDown) reorderInfo.onMoveDown();
+                    }}
+                    style={{
+                      background: 'var(--sb-item-hover)',
+                      border: '1px solid var(--sb-border)',
+                      color: 'var(--sb-text)',
+                      width: '17px',
+                      height: '17px',
+                      borderRadius: '0px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '10px',
+                      lineHeight: 1,
+                      cursor: reorderInfo.canMoveDown ? 'pointer' : 'not-allowed',
+                      opacity: reorderInfo.canMoveDown ? 1 : 0.3
+                    }}
+                  >
+                    ↓
+                  </span>
+                </>
+              )}
+            </span>
+          )}
           <span className="category-arrow">▶</span>
         </button>
         <div className={`category-files ${isOpen ? 'open' : ''}`}>
@@ -578,13 +678,51 @@ export const Sidebar = () => {
     };
     treeTop.forEach(node => computeTotalCount(node));
 
-    // フォルダ並び順のソート連動対応 (日付順・名前順)
-    const isYearMonthName = (name: string) => /^\d{4}([-_./年]\d{1,2}月?)?$/.test(name.trim());
+    // フォルダ並び順のソート連動対応 (サブカテゴリーは常にカスタム順・自然順を固定維持)
+    const isYearMonthName = (name: string) => isYearMonthFolderName(name);
     const isArchiveOrAiFolder = (name: string) => /過去ログ|アーカイブ|archive|agent|エージェント|ai/i.test(name);
 
     const sortCategoryNodes = (nodes: CategoryNode[], parentName: string = '') => {
-      if (sortMode === 'custom') {
-        const orderList = customFolderOrders[parentName || '__root__'] || [];
+      const isSubLevel = parentName !== '';
+      const orderList = customFolderOrders[parentName || '__root__'] || [];
+
+      if (isSubLevel) {
+        if (orderList.length > 0) {
+          nodes.sort((a, b) => {
+            const idxA = orderList.indexOf(a.name);
+            const idxB = orderList.indexOf(b.name);
+            const posA = idxA >= 0 ? idxA : 999999;
+            const posB = idxB >= 0 ? idxB : 999999;
+            if (posA !== posB) return posA - posB;
+            const shortA = a.name.split('/').pop() || a.name;
+            const shortB = b.name.split('/').pop() || b.name;
+            const isDateA = isYearMonthName(shortA);
+            const isDateB = isYearMonthName(shortB);
+            if (isDateA && isDateB) return shortB.localeCompare(shortA, undefined, { numeric: true });
+            if (isDateA && !isDateB) return -1;
+            if (!isDateA && isDateB) return 1;
+            return shortA.localeCompare(shortB, 'ja', { numeric: true });
+          });
+        } else {
+          nodes.sort((a, b) => {
+            const shortA = a.name.split('/').pop() || a.name;
+            const shortB = b.name.split('/').pop() || b.name;
+            const isDateA = isYearMonthName(shortA);
+            const isDateB = isYearMonthName(shortB);
+            if (isDateA && isDateB) {
+              if (sortMode === 'date') {
+                return sortDirection === 'desc'
+                  ? shortB.localeCompare(shortA, undefined, { numeric: true })
+                  : shortA.localeCompare(shortB, undefined, { numeric: true });
+              }
+              return shortB.localeCompare(shortA, undefined, { numeric: true });
+            }
+            if (isDateA && !isDateB) return -1;
+            if (!isDateA && isDateB) return 1;
+            return shortA.localeCompare(shortB, 'ja', { numeric: true });
+          });
+        }
+      } else if (sortMode === 'custom') {
         if (orderList.length > 0) {
           nodes.sort((a, b) => {
             const idxA = orderList.indexOf(a.name);
@@ -610,7 +748,6 @@ export const Sidebar = () => {
             const isDateA = isYearMonthName(shortA);
             const isDateB = isYearMonthName(shortB);
 
-            // 年月フォルダー同士（2026-11, 2026-10等）は、メインが名前順でも常に最新月が上（降順）を固定
             if (isDateA && isDateB) {
               if (sortMode === 'date') {
                 return sortDirection === 'desc'
@@ -644,10 +781,26 @@ export const Sidebar = () => {
     };
     sortCategoryNodes(treeTop);
 
-    const buildCategoryTree = (node: CategoryNode, depth: number = 0): React.ReactNode => {
+    const buildCategoryTree = (node: CategoryNode, depth: number = 0, siblings: CategoryNode[] = []): React.ReactNode => {
       const shortName = node.name.split('/').pop() || node.name;
-      const childNodes = node.children.map(child => buildCategoryTree(child, depth + 1));
-      return renderCategoryGroup(shortName, depth === 0 ? <FolderIcon /> : null, node.files, 'cat:'+node.name, null, false, depth, childNodes, node.totalCount);
+      const displayLabel = depth > 0 ? (folderDisplayNames.get(node.name) || shortName) : shortName;
+      const childNodes = node.children.map(child => buildCategoryTree(child, depth + 1, node.children));
+
+      let reorderInfo: { canMoveUp: boolean; canMoveDown: boolean; onMoveUp: () => void; onMoveDown: () => void } | undefined;
+      if (depth > 0 && !isYearMonthName(shortName)) {
+        const movableSiblings = siblings.filter(s => !isYearMonthName(s.name.split('/').pop() || s.name));
+        const pos = movableSiblings.findIndex(s => s.name === node.name);
+        if (pos >= 0 && movableSiblings.length > 1) {
+          reorderInfo = {
+            canMoveUp: pos > 0,
+            canMoveDown: pos < movableSiblings.length - 1,
+            onMoveUp: () => moveFolderOrder(node.name, 'up'),
+            onMoveDown: () => moveFolderOrder(node.name, 'down')
+          };
+        }
+      }
+
+      return renderCategoryGroup(displayLabel, depth === 0 ? <FolderIcon /> : null, node.files, 'cat:'+node.name, null, false, depth, childNodes, node.totalCount, reorderInfo);
     };
 
     const elements: React.ReactNode[] = [];
@@ -1006,15 +1159,20 @@ export const Sidebar = () => {
             <button 
               onClick={() => setIsAddMode(!isAddMode)}
               className={`sidebar-tool-btn ${isAddMode ? 'active' : ''}`}
-              style={{
-                border: '1px solid var(--sb-border)', 
-                opacity: 1, fontSize: '10px', fontWeight: 'bold', 
-                letterSpacing: '1px', padding: '3px 6px', borderRadius: '0px', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap'
-              }}
+              style={{ letterSpacing: '0.5px' }}
               title={lang === 'en' ? 'Toggle Add Mode (Create File / Folder)' : '新規作成モード切替（ファイル・フォルダー作成）'}
             >
-              ＋ <FolderIcon />
+              <span>＋</span>
+              <FolderIcon size={12} />
+            </button>
+            <button 
+              onClick={() => setIsFolderEditMode(!isFolderEditMode)}
+              className={`sidebar-tool-btn ${isFolderEditMode ? 'active' : ''}`}
+              style={{ width: '26px', padding: 0 }}
+              title={lang === 'en' ? 'Toggle Folder Edit / Subcategory Reorder Mode' : 'サブカテゴリー並び替え・フォルダー編集モード切替'}
+              aria-label={lang === 'en' ? 'Folder Edit Mode' : 'フォルダー編集モード'}
+            >
+              <HighlightIcon />
             </button>
             <button id="select-mode-btn" className={`sidebar-tool-btn ${isSelectMode ? 'active' : ''}`} onClick={toggleSelectMode} title={t.sidebar.selectMode}>{isSelectMode ? (lang === 'en' ? 'Done' : '終了') : t.sidebar.selectMode}</button>
             <button 
@@ -1023,23 +1181,18 @@ export const Sidebar = () => {
               onClick={toggleHighlight} 
               title={lang === 'en' ? 'Toggle Keyword Highlight (ON/OFF)' : '本文ハイライト表示切替（ON/OFF）'}
             >
-              <HighlightIcon /> HL
+              HL
             </button>
             <button 
               onClick={handleToggleAllGroups} 
               title={isAnyGroupOpen() ? (lang === 'en' ? 'Collapse all folders' : '全て折りたたむ') : (lang === 'en' ? 'Expand all folders' : '全て展開')} 
-              className="header-icon-btn sidebar-tool-btn"
+              className="sidebar-tool-btn"
               style={{
+                width: '24px',
+                padding: 0,
                 fontSize: '13px',
                 fontWeight: 'bold',
-                minWidth: '22px',
-                height: '22px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '1px solid var(--sb-border)',
-                borderRadius: '0px',
-                opacity: 0.85
+                lineHeight: 1
               }}
             >
               {isAnyGroupOpen() ? '－' : '＋'}

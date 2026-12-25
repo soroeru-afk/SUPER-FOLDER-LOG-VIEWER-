@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAppContext, TTSSettings } from '../AppContext';
 import { EditIcon, SaveIcon, MoveIcon, FolderIcon, SpeakerIcon, ReadIcon, DeleteIcon, CopyIcon, ShortcutIcon, UnlinkIcon, ImageIcon, SearchIcon } from './Icons';
 import { ChevronsLeft, ChevronLeft, ChevronsRight, ChevronRight } from 'lucide-react';
-import { extractFirstSentence, highlightText, highlightTextSafe, linkifyUrls, escHtml, getDirectoryHandleByPath, isImageFilename, cleanChatNoise, isNoiseLine, isAudioNoise, sortFoldersHierarchically } from '../utils';
+import { extractFirstSentence, highlightText, highlightTextSafe, linkifyUrls, escHtml, getDirectoryHandleByPath, isImageFilename, cleanChatNoise, isNoiseLine, isAudioNoise, sortFoldersHierarchically, formatFolderDisplayPath } from '../utils';
 import { applySettingsToDOM } from '../settingsSync';
 import { MarkdownView } from './MarkdownView';
 import { FolderExplorer } from './FolderExplorer';
@@ -43,7 +43,7 @@ export const MainContent = () => {
     isNewFileModalOpen, newFileInitialCategory, closeNewFileDialog, createAndOpenFile, allCategories,
     createNewFolder, isNewFolderModalOpen, newFolderInitialParentPath, closeNewFolderDialog,
     moveFolder, isMoveFolderModalOpen, movingFolderPath, movingFolderPaths, openMoveFolderDialog, closeMoveFolderDialog, execBulkMoveFolders,
-    sortMode, sortDirection, customFolderOrders
+    sortMode, sortDirection, customFolderOrders, folderDisplayNames
   } = useAppContext();
 
   const sortedPhysicalFolders = useMemo(
@@ -3058,26 +3058,28 @@ export const MainContent = () => {
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            {shortName}
+                            {depth > 0 ? (folderDisplayNames.get(cat.name) || shortName) : shortName}
                           </span>
                         </div>
                         <div className="folder-edit-actions">
-                          <button 
-                            className="folder-edit-action" 
-                            title={cat.name.split('/').pop()?.startsWith('00_') ? '先頭の「00_」を外す' : '先頭に「00_」を付与'} 
-                            style={{ fontFamily: 'monospace', fontWeight: 'bold', fontSize: '11px', width: 'auto', padding: '0 5px' }}
-                            onClick={async e => {
-                              e.stopPropagation();
-                              const p = cat.name.split('/');
-                              const short = p[p.length - 1];
-                              const newShort = short.startsWith('00_') ? short.slice(3) : ('00_' + short);
-                              if (newShort.trim()) {
-                                await renameFolder(cat.name, cat.handle, newShort.trim());
-                              }
-                            }}
-                          >
-                            {cat.name.split('/').pop()?.startsWith('00_') ? '00_✓' : '+00_'}
-                          </button>
+                          {depth === 0 && (
+                            <button 
+                              className="folder-edit-action" 
+                              title={cat.name.split('/').pop()?.startsWith('00_') ? '先頭の「00_」を外す' : '先頭に「00_」を付与'} 
+                              style={{ fontFamily: 'monospace', fontWeight: 'bold', fontSize: '11px', width: 'auto', padding: '0 5px' }}
+                              onClick={async e => {
+                                e.stopPropagation();
+                                const p = cat.name.split('/');
+                                const short = p[p.length - 1];
+                                const newShort = short.startsWith('00_') ? short.slice(3) : ('00_' + short);
+                                if (newShort.trim()) {
+                                  await renameFolder(cat.name, cat.handle, newShort.trim());
+                                }
+                              }}
+                            >
+                              {cat.name.split('/').pop()?.startsWith('00_') ? '00_✓' : '+00_'}
+                            </button>
+                          )}
                           <button 
                             className="folder-edit-action" 
                             title={t.main.rename} 
@@ -3399,12 +3401,12 @@ export const MainContent = () => {
                   <option value="">🏠 {lang === 'en' ? 'Root (ALL DATA / Timeline)' : '最上位（ALL DATA / 時系列）'}</option>
                   {allCategories.map(cat => (
                     <option key={cat.name} value={cat.name}>
-                      📁 {cat.name}
+                      📁 {formatFolderDisplayPath(cat.name, folderDisplayNames)}
                     </option>
                   ))}
                 </select>
                 <div className="modal-hint">
-                  {newFileCategory ? `「${newFileCategory}」の中に保存されます` : 'どのフォルダーにも属さない最上位（ALL DATA）に保存されます'}
+                  {newFileCategory ? `「${formatFolderDisplayPath(newFileCategory, folderDisplayNames)}」の中に保存されます` : 'どのフォルダーにも属さない最上位（ALL DATA）に保存されます'}
                 </div>
               </div>
 
@@ -3520,12 +3522,16 @@ export const MainContent = () => {
                     <option value="">🏠 {lang === 'en' ? 'Root Folder (Top level)' : 'ルートフォルダー (最上位)'} ({allFiles.length} {lang === 'en' ? 'files' : '件'})</option>
                     {sortedPhysicalFolders.map(cat => (
                       <option key={cat.name} value={cat.name}>
-                        📁 {cat.name}
+                        📁 {formatFolderDisplayPath(cat.name, folderDisplayNames)}
                       </option>
                     ))}
                   </select>
                   <div className="modal-hint">
-                    {newFolderModalParent ? `「${newFolderModalParent}」の中に作成されます` : '最上位（ルート）に作成されます'}
+                    {newFolderModalParent
+                      ? (lang === 'en'
+                          ? `Created at the top (01_) inside "${formatFolderDisplayPath(newFolderModalParent, folderDisplayNames)}". Numbers update automatically when reordered.`
+                          : `「${formatFolderDisplayPath(newFolderModalParent, folderDisplayNames)}」の先頭（01_）に作成され、上下の並び替えで自動連番されます`)
+                      : (lang === 'en' ? 'Created at the root (top level)' : '最上位（ルート）に作成されます')}
                   </div>
                 </div>
 
@@ -3534,42 +3540,48 @@ export const MainContent = () => {
                     <label className="modal-label" style={{ margin: 0 }}>
                       {lang === 'en' ? 'New Folder Name:' : '新しいフォルダー名:'}
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (newFolderModalName.startsWith('00_')) {
-                          setNewFolderModalName(newFolderModalName.slice(3));
-                        } else {
-                          setNewFolderModalName('00_' + newFolderModalName);
-                        }
-                        newFolderInputRef.current?.focus();
-                      }}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '3px 8px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        fontFamily: 'monospace',
-                        borderRadius: '0px',
-                        border: newFolderModalName.startsWith('00_') ? '1px solid #3b82f6' : '1px solid var(--panel-border, rgba(120, 120, 120, 0.4))',
-                        background: newFolderModalName.startsWith('00_') ? '#3b82f6' : 'var(--panel-item-bg, transparent)',
-                        color: newFolderModalName.startsWith('00_') ? '#ffffff' : 'var(--panel-text, inherit)',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease'
-                      }}
-                      title={newFolderModalName.startsWith('00_') ? '先頭の「00_」を取り除く' : '先頭に「00_」をワンクリックで付与'}
-                    >
-                      {newFolderModalName.startsWith('00_') ? '✓ 先頭に 00_ 付き (解除)' : '＋「00_」を付ける'}
-                    </button>
+                    {!newFolderModalParent && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (newFolderModalName.startsWith('00_')) {
+                            setNewFolderModalName(newFolderModalName.slice(3));
+                          } else {
+                            setNewFolderModalName('00_' + newFolderModalName);
+                          }
+                          newFolderInputRef.current?.focus();
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '3px 8px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          fontFamily: 'monospace',
+                          borderRadius: '0px',
+                          border: newFolderModalName.startsWith('00_') ? '1px solid #3b82f6' : '1px solid var(--panel-border, rgba(120, 120, 120, 0.4))',
+                          background: newFolderModalName.startsWith('00_') ? '#3b82f6' : 'var(--panel-item-bg, transparent)',
+                          color: newFolderModalName.startsWith('00_') ? '#ffffff' : 'var(--panel-text, inherit)',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease'
+                        }}
+                        title={newFolderModalName.startsWith('00_') ? '先頭の「00_」を取り除く' : '先頭に「00_」をワンクリックで付与'}
+                      >
+                        {newFolderModalName.startsWith('00_') ? '✓ 先頭に 00_ 付き (解除)' : '＋「00_」を付ける'}
+                      </button>
+                    )}
                   </div>
                   <input
                     ref={newFolderInputRef}
                     type="text"
                     className="modal-input"
                     autoFocus
-                    placeholder={lang === 'en' ? 'Enter folder name...' : '例: 進行用_2026, 会議録 など'}
+                    placeholder={
+                      newFolderModalParent
+                        ? (lang === 'en' ? 'Enter subcategory name (no number needed)...' : '番号なしでカテゴリー名のみ入力（例: 手続きメモ）')
+                        : (lang === 'en' ? 'Enter folder name...' : '例: 進行用_2026, 会議録 など')
+                    }
                     value={newFolderModalName}
                     onChange={e => setNewFolderModalName(e.target.value)}
                     onKeyDown={e => {
