@@ -1604,6 +1604,52 @@ export const SettingsPanel = () => {
               </div>
             </div>
 
+            {visualSettings.layout === 'card-bg' && (
+              <>
+                <div className="setting-row">
+                  <div className="setting-label">
+                    {lang === 'en' ? 'FULL-BG WHITE VEIL OPACITY' : '全面背景の白ベール濃度'}
+                    <span className="setting-val">{Math.round((visualSettings.cardBgVeilOpacity ?? 0) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="0.95"
+                    step="0.05"
+                    value={visualSettings.cardBgVeilOpacity ?? 0}
+                    onChange={e => updateVisualSettings({ cardBgVeilOpacity: parseFloat(e.target.value) })}
+                    style={{ width: '100%', cursor: 'pointer' }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--panel-muted)', opacity: 0.85, marginTop: '3px' }}>
+                    <span>0% (背景100%そのまま)</span>
+                    <span>50% (半透明ベール)</span>
+                    <span>95% (白ベール強め)</span>
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-label">
+                    {lang === 'en' ? 'ICON & BUTTON BACKGROUND OPACITY' : 'アイコン・ボタンの背景不透明度'}
+                    <span className="setting-val">{Math.round((visualSettings.cardBgIconOpacity ?? 0.7) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={visualSettings.cardBgIconOpacity ?? 0.7}
+                    onChange={e => updateVisualSettings({ cardBgIconOpacity: parseFloat(e.target.value) })}
+                    style={{ width: '100%', cursor: 'pointer' }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--panel-muted)', opacity: 0.85, marginTop: '3px' }}>
+                    <span>0% (透明)</span>
+                    <span>50% (半透明)</span>
+                    <span>100% (不透明)</span>
+                  </div>
+                </div>
+              </>
+            )}
+
             {/* フォルダーアイコン色 */}
             <div className="setting-row">
               <div className="setting-label">{lang === 'en' ? 'FOLDER ICON ACCENT' : 'フォルダーアイコン色'}</div>

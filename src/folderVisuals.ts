@@ -88,6 +88,8 @@ export interface FolderVisualSettings {
   layout: FolderCoverLayout;
   opacity: number; // 0.1 ~ 1.0
   brightness?: number; // 0.7 ~ 1.4
+  cardBgVeilOpacity?: number; // 0.0 ~ 0.95 (全面背景時のカード全体白ベール濃度)
+  cardBgIconOpacity?: number; // 0.0 ~ 1.0 (全面背景時のアイコン・ボタン背景の不透明度)
   defaultPosition?: FolderCoverPosition; // 全体のデフォルト位置
   customCovers: Record<string, string>; // folderPath or name -> custom URL or Data URI
   variations?: Record<string, number>;  // folderPath or name -> variation index
@@ -117,6 +119,8 @@ export const DEFAULT_FOLDER_VISUAL_SETTINGS: FolderVisualSettings = {
   layout: 'banner',
   opacity: 1.0,
   brightness: 1.05,
+  cardBgVeilOpacity: 0.0,
+  cardBgIconOpacity: 0.7,
   defaultPosition: 'center',
   customCovers: {},
   variations: {},

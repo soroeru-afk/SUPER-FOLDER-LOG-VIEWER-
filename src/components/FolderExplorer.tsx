@@ -2700,6 +2700,67 @@ export const FolderExplorer: React.FC = () => {
                   </span>
                 </>
               )}
+
+              {visualSettings.layout === 'card-bg' && (
+                <>
+                  <span className="explorer-cover-dock-sep" aria-hidden="true" />
+                  <div
+                    className="explorer-cover-dock-group"
+                    title={lang === 'en'
+                      ? 'White veil opacity over Full Card Background (0% = vivid 100% image, higher = whiter veil)'
+                      : 'カード全体の白ベール濃度（0%: 背景そのまま100% / 上げるほど白ベールが濃くなります）'}
+                    style={{ gap: '6px' }}
+                  >
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, opacity: 0.8, whiteSpace: 'nowrap' }}>
+                      {lang === 'en' ? 'Veil' : '白ベール'}
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="0.95"
+                      step="0.05"
+                      value={visualSettings.cardBgVeilOpacity ?? 0}
+                      onChange={(e) => {
+                        const next = { ...visualSettings, cardBgVeilOpacity: parseFloat(e.target.value) };
+                        setVisualSettings(next);
+                        saveFolderVisualSettings(next);
+                      }}
+                      style={{ width: '70px', cursor: 'pointer', accentColor: 'var(--sb-accent, #3b82f6)' }}
+                    />
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, fontFamily: 'var(--font-mono, monospace)', minWidth: '30px', textAlign: 'right' }}>
+                      {Math.round((visualSettings.cardBgVeilOpacity ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <span className="explorer-cover-dock-sep" aria-hidden="true" />
+                  <div
+                    className="explorer-cover-dock-group"
+                    title={lang === 'en'
+                      ? 'Icon & button background opacity (0% = transparent, 100% = solid opaque)'
+                      : 'アイコン・件数・ボタンの背景不透明度（0%: 透明 / 100%: 不透明）'}
+                    style={{ gap: '6px' }}
+                  >
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, opacity: 0.8, whiteSpace: 'nowrap' }}>
+                      {lang === 'en' ? 'Icon BG' : 'アイコン背景'}
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={visualSettings.cardBgIconOpacity ?? 0.7}
+                      onChange={(e) => {
+                        const next = { ...visualSettings, cardBgIconOpacity: parseFloat(e.target.value) };
+                        setVisualSettings(next);
+                        saveFolderVisualSettings(next);
+                      }}
+                      style={{ width: '70px', cursor: 'pointer', accentColor: 'var(--sb-accent, #3b82f6)' }}
+                    />
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, fontFamily: 'var(--font-mono, monospace)', minWidth: '34px', textAlign: 'right' }}>
+                      {Math.round((visualSettings.cardBgIconOpacity ?? 0.7) * 100)}%
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
           );
         })()}
@@ -2790,6 +2851,46 @@ export const FolderExplorer: React.FC = () => {
                             <span>{lang === 'en' ? `${cols}C` : `${cols}列`}</span>
                           </button>
                         ))}
+                      </div>
+                    )}
+
+                    {visualSettings.enabled && (
+                      <div
+                        className="explorer-layout-group explorer-subdirs-cover-layout-group"
+                        onClick={(e) => e.stopPropagation()}
+                        title={lang === 'en' ? 'Switch cover placement (Top Banner / Full Card Background)' : 'カバー表示形式を切り替え（上部バナー型 / カード全面背景）'}
+                        style={{ height: '22px' }}
+                      >
+                        <button
+                          type="button"
+                          className={`explorer-layout-btn ${visualSettings.layout === 'banner' ? 'active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const next = { ...visualSettings, layout: 'banner' as const };
+                            setVisualSettings(next);
+                            saveFolderVisualSettings(next);
+                          }}
+                          title={lang === 'en' ? 'Top Banner (Mini view uses left strip)' : '上部バナー型（ミニ時は左帯カバー）'}
+                          style={{ fontSize: '10.5px', padding: '0 7px' }}
+                        >
+                          <span>▬</span>
+                          <span>{lang === 'en' ? 'Banner' : 'バナー型'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`explorer-layout-btn ${visualSettings.layout === 'card-bg' ? 'active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const next = { ...visualSettings, layout: 'card-bg' as const };
+                            setVisualSettings(next);
+                            saveFolderVisualSettings(next);
+                          }}
+                          title={lang === 'en' ? 'Full Card Background' : 'カード全面背景'}
+                          style={{ fontSize: '10.5px', padding: '0 7px' }}
+                        >
+                          <span>▣</span>
+                          <span>{lang === 'en' ? 'Full BG' : '全面背景'}</span>
+                        </button>
                       </div>
                     )}
 
@@ -3365,7 +3466,15 @@ export const FolderExplorer: React.FC = () => {
                     })}
                   </div>
                 ) : subDirsLayoutMode === 'mini' ? (
-                  <div className="explorer-folders-grid is-mini">
+                  <div
+                    className="explorer-folders-grid is-mini"
+                    style={visualSettings.enabled && visualSettings.layout === 'card-bg'
+                      ? ({
+                          '--card-bg-veil': String(visualSettings.cardBgVeilOpacity ?? 0),
+                          '--card-bg-icon-opacity': String(visualSettings.cardBgIconOpacity ?? 0.7)
+                        } as React.CSSProperties)
+                      : undefined}
+                  >
                     {subCategories.map((cat, catIdx) => {
                       const isCoverOn = visualSettings.enabled;
                       const isCardBg = isCoverOn && visualSettings.layout === 'card-bg';
@@ -3468,28 +3577,32 @@ export const FolderExplorer: React.FC = () => {
                         >
                           {/* 全面背景型カバー */}
                           {isCardBg && coverData && (
-                            <div
-                              className="folder-card-full-bg-layer"
-                              style={{
-                                position: 'absolute',
-                                inset: 0,
-                                zIndex: 0,
-                                isolation: 'isolate',
-                                overflow: 'hidden',
-                                backgroundColor: '#18181b',
-                                opacity: (visualSettings.opacity ?? 1.0) * 0.28
-                              }}
-                            >
-                              {renderCoverMediaLayers(
-                                coverData.backgroundUrl,
-                                coverData.fallbackSvgDataUri,
-                                coverData.backgroundPosition,
-                                coverData.desaturate,
-                                coverData.tintColor,
-                                coverData.blendMode,
-                                coverData.isCustom
-                              )}
-                            </div>
+                            <>
+                              <div
+                                className="folder-card-full-bg-layer"
+                                style={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  zIndex: 0,
+                                  isolation: 'isolate',
+                                  overflow: 'hidden',
+                                  backgroundColor: '#18181b',
+                                  opacity: visualSettings.opacity ?? 1.0,
+                                  filter: `brightness(${visualSettings.brightness ?? 1.05}) contrast(1.06)`
+                                }}
+                              >
+                                {renderCoverMediaLayers(
+                                  coverData.backgroundUrl,
+                                  coverData.fallbackSvgDataUri,
+                                  coverData.backgroundPosition,
+                                  coverData.desaturate,
+                                  coverData.tintColor,
+                                  coverData.blendMode,
+                                  coverData.isCustom
+                                )}
+                              </div>
+                              <div className="folder-card-full-bg-overlay" />
+                            </>
                           )}
 
                           {/* 左端スリムカバー帯（上部バナー型の省スペース版） */}
@@ -3669,7 +3782,15 @@ export const FolderExplorer: React.FC = () => {
                     })}
                   </div>
                 ) : (
-                <div className="explorer-folders-grid">
+                <div
+                  className="explorer-folders-grid"
+                  style={visualSettings.enabled && visualSettings.layout === 'card-bg'
+                    ? ({
+                        '--card-bg-veil': String(visualSettings.cardBgVeilOpacity ?? 0),
+                        '--card-bg-icon-opacity': String(visualSettings.cardBgIconOpacity ?? 0.7)
+                      } as React.CSSProperties)
+                    : undefined}
+                >
                 {subCategories.map((cat, catIdx) => {
                 const isCoverOn = visualSettings.enabled;
                 const isBanner = isCoverOn && visualSettings.layout === 'banner';
@@ -3772,28 +3893,32 @@ export const FolderExplorer: React.FC = () => {
                   >
                     {/* カード全面背景レイヤー */}
                     {isCardBg && coverData && (
-                      <div 
-                        className="folder-card-full-bg-layer"
-                        style={{
-                          position: 'absolute',
-                          inset: 0,
-                          zIndex: 0,
-                          isolation: 'isolate',
-                          overflow: 'hidden',
-                          backgroundColor: '#18181b',
-                          opacity: (visualSettings.opacity ?? 1.0) * 0.30
-                        }}
-                      >
-                        {renderCoverMediaLayers(
-                          coverData.backgroundUrl,
-                          coverData.fallbackSvgDataUri,
-                          coverData.backgroundPosition,
-                          coverData.desaturate,
-                          coverData.tintColor,
-                          coverData.blendMode,
-                          coverData.isCustom
-                        )}
-                      </div>
+                      <>
+                        <div 
+                          className="folder-card-full-bg-layer"
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            zIndex: 0,
+                            isolation: 'isolate',
+                            overflow: 'hidden',
+                            backgroundColor: '#18181b',
+                            opacity: visualSettings.opacity ?? 1.0,
+                            filter: `brightness(${visualSettings.brightness ?? 1.05}) contrast(1.06)`
+                          }}
+                        >
+                          {renderCoverMediaLayers(
+                            coverData.backgroundUrl,
+                            coverData.fallbackSvgDataUri,
+                            coverData.backgroundPosition,
+                            coverData.desaturate,
+                            coverData.tintColor,
+                            coverData.blendMode,
+                            coverData.isCustom
+                          )}
+                        </div>
+                        <div className="folder-card-full-bg-overlay" />
+                      </>
                     )}
 
                     {/* 上部ヘッダーバナー */}
