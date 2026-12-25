@@ -4328,9 +4328,12 @@ AI Searchから出力されたリサーチ結果のMarkdownデータです。
     }
   };
 
-  const currentFileIndex = allFiles.findIndex(f => 
-    f.filename === currentFileObj?.filename && f.category === currentFileObj?.category
-  );
+  const currentFileIndex = useMemo(() => {
+    if (!currentFileObj) return -1;
+    return allFiles.findIndex(f =>
+      f.filename === currentFileObj.filename && f.category === currentFileObj.category
+    );
+  }, [allFiles, currentFileObj]);
   const hasPrevFile = currentFileIndex > 0;
   const hasNextFile = currentFileIndex >= 0 && currentFileIndex < allFiles.length - 1;
 

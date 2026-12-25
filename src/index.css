@@ -3538,8 +3538,8 @@ body.paper-mode.paper-mode-white .mark-picker-popup {
 .explorer-header {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-bottom: 20px;
+  gap: 10px;
+  margin-bottom: 16px;
   flex-shrink: 0;
 }
 
@@ -3945,15 +3945,26 @@ body.paper-mode.paper-mode-white .mark-picker-popup {
   background: transparent;
   border: 1px solid var(--card-border, rgba(120, 120, 120, 0.25));
   color: var(--main-text, #475569);
-  padding: 4px 10px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 10px;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
   border-radius: 0px;
   cursor: pointer;
   transition: all 0.12s;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 3px;
+  white-space: nowrap;
+}
+
+select.explorer-sort-btn {
+  padding: 0 6px;
+  justify-content: flex-start;
+  font-family: inherit;
 }
 
 .explorer-sort-btn:hover {
@@ -3965,6 +3976,83 @@ body.paper-mode.paper-mode-white .mark-picker-popup {
   border-color: var(--sb-accent, #3b82f6);
   color: var(--sb-accent, #3b82f6);
   font-weight: bold;
+}
+
+/* カバーON時の専用コントロールバー（スタイル切替で他ボタンがズレない固定スロット構造） */
+.explorer-cover-dock {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  min-height: 40px;
+  box-sizing: border-box;
+  background: var(--card-bg, rgba(120, 120, 120, 0.04));
+  border: 1px solid var(--card-border, rgba(120, 120, 120, 0.24));
+  border-radius: 0px;
+}
+
+.explorer-cover-dock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.explorer-cover-dock-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--card-border, rgba(120, 120, 120, 0.28));
+  flex-shrink: 0;
+}
+
+.explorer-cover-color-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 90px;
+  height: 26px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.explorer-cover-color-input {
+  width: 26px;
+  height: 26px;
+  padding: 2px;
+  box-sizing: border-box;
+  border: 1px solid var(--card-border, rgba(120, 120, 120, 0.35));
+  border-radius: 0px;
+  background: var(--card-bg, #ffffff);
+  cursor: pointer;
+  display: block;
+}
+
+.explorer-cover-palette-preview {
+  width: 90px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 1px solid var(--card-border, rgba(120, 120, 120, 0.3));
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border-radius: 0px;
+}
+
+.explorer-cover-palette-chip {
+  flex: 1;
+  height: 100%;
+}
+
+.explorer-cover-dock-note {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--main-text, inherit);
+  opacity: 0.65;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
 }
 
 .explorer-split-body {
@@ -4064,12 +4152,42 @@ body.paper-mode.paper-mode-white .mark-picker-popup {
   gap: 12px;
 }
 
-/* サブディレクトリ リスト表示（縦並び・ドラッグ＆ドロップ最適化） */
+.explorer-folders-grid.is-mini {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+/* サブディレクトリ リスト表示（1列 / 2列 / 3列対応・ドラッグ＆ドロップ最適化） */
 .explorer-folders-list {
   display: flex;
   flex-direction: column;
   gap: 9px;
   width: 100%;
+}
+
+.explorer-folders-list.cols-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.explorer-folders-list.cols-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (max-width: 1100px) {
+  .explorer-folders-list.cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .explorer-folders-list.cols-2,
+  .explorer-folders-list.cols-3 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .folder-list-row {
@@ -4149,6 +4267,8 @@ body.paper-mode.paper-mode-white .mark-picker-popup {
 }
 
 .folder-list-cover-thumb {
+  position: relative;
+  overflow: hidden;
   width: 30px;
   height: 30px;
   border-radius: 0px;
@@ -4198,6 +4318,233 @@ body.paper-mode.paper-mode-white .mark-picker-popup {
   .folder-list-subinfo {
     display: none;
   }
+}
+
+/* 2列・3列リスト時の省スペース調整 */
+.explorer-folders-list.cols-2 .folder-list-row,
+.explorer-folders-list.cols-3 .folder-list-row {
+  padding: 6px 10px;
+  min-height: 40px;
+  gap: 8px;
+}
+
+.explorer-folders-list.cols-2 .folder-list-left,
+.explorer-folders-list.cols-3 .folder-list-left {
+  gap: 7px;
+}
+
+.explorer-folders-list.cols-2 .folder-list-icon-wrap,
+.explorer-folders-list.cols-3 .folder-list-icon-wrap,
+.explorer-folders-list.cols-2 .folder-list-cover-thumb,
+.explorer-folders-list.cols-3 .folder-list-cover-thumb {
+  width: 26px;
+  height: 26px;
+}
+
+.explorer-folders-list.cols-2 .folder-list-name,
+.explorer-folders-list.cols-3 .folder-list-name {
+  font-size: max(12px, calc(var(--dir-text-size, calc(var(--card-digest-size, 13px) + 1px)) - 1px));
+}
+
+.explorer-folders-list.cols-2 .folder-list-subinfo {
+  min-width: 56px;
+  font-size: 10.5px;
+}
+
+.explorer-folders-list.cols-3 .folder-list-subinfo {
+  display: none;
+}
+
+.explorer-folders-list.cols-2 .folder-list-count,
+.explorer-folders-list.cols-3 .folder-list-count {
+  min-width: 36px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.explorer-folders-list.cols-2 .folder-card-actions,
+.explorer-folders-list.cols-3 .folder-card-actions {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  gap: 3px;
+  padding: 2px 5px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--card-border, rgba(120, 120, 120, 0.35));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
+.explorer-folders-list.cols-2 .folder-list-row:hover .folder-card-actions,
+.explorer-folders-list.cols-2 .folder-list-row:focus-within .folder-card-actions,
+.explorer-folders-list.cols-3 .folder-list-row:hover .folder-card-actions,
+.explorer-folders-list.cols-3 .folder-list-row:focus-within .folder-card-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.explorer-folders-list.cols-2 .folder-card-rename-btn,
+.explorer-folders-list.cols-2 .folder-card-delete-btn,
+.explorer-folders-list.cols-3 .folder-card-rename-btn,
+.explorer-folders-list.cols-3 .folder-card-delete-btn {
+  width: 20px;
+  height: 20px;
+}
+
+.explorer-folders-list.cols-2 .folder-card-prefix-btn,
+.explorer-folders-list.cols-3 .folder-card-prefix-btn {
+  height: 20px;
+  min-width: 38px;
+  font-size: 9.5px;
+  padding: 0 4px;
+}
+
+/* ミニカード表示（コンパクト・ハイブリッド） */
+.folder-card.is-mini {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  min-height: 50px;
+  overflow: hidden;
+}
+
+.folder-card.is-mini:hover {
+  transform: translateY(-1px);
+}
+
+.folder-mini-cover-strip {
+  width: 44px;
+  flex-shrink: 0;
+  background-size: cover;
+  background-repeat: no-repeat;
+  border-right: 1px solid var(--card-border, rgba(120, 120, 120, 0.25));
+  position: relative;
+  z-index: 2;
+}
+
+.folder-mini-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  position: relative;
+  z-index: 2;
+}
+
+.folder-mini-grip {
+  cursor: grab;
+  opacity: 0.55;
+  padding: 0 2px;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.folder-mini-grip:active {
+  cursor: grabbing;
+}
+
+.folder-mini-icon-wrap {
+  width: 26px;
+  height: 26px;
+  border-radius: 0px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sb-item-hover, rgba(120, 120, 120, 0.12));
+  color: var(--sb-folder-color, var(--sb-accent, #FBBF24));
+  border: 1px solid var(--card-border, rgba(120, 120, 120, 0.2));
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.folder-card.is-mini:hover .folder-mini-icon-wrap {
+  background: var(--sb-folder-color, var(--sb-accent, #FBBF24));
+  color: #ffffff;
+  border-color: transparent;
+}
+
+[data-theme-dark="true"] .folder-card.is-mini:hover .folder-mini-icon-wrap {
+  color: #14161A;
+}
+
+.folder-mini-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.folder-mini-name {
+  font-size: max(12px, calc(var(--dir-text-size, calc(var(--card-digest-size, 13px) + 1px)) - 1px));
+  font-weight: 700;
+  color: var(--main-text, #1e293b);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.folder-mini-subinfo {
+  font-size: 10px;
+  color: var(--main-text, #64748b);
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-mini-count {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-mini-actions {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--card-border, rgba(120, 120, 120, 0.35));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
+.folder-card.is-mini:hover .folder-mini-actions,
+.folder-card.is-mini:focus-within .folder-mini-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.folder-mini-actions .folder-card-rename-btn,
+.folder-mini-actions .folder-card-delete-btn {
+  width: 20px;
+  height: 20px;
+}
+
+.folder-mini-actions .folder-card-prefix-btn {
+  height: 20px;
+  min-width: 36px;
+  font-size: 9.5px;
+  padding: 0 4px;
 }
 
 .folder-card {
@@ -4280,9 +4627,8 @@ body.paper-mode.paper-mode-white .mark-picker-popup {
   letter-spacing: 0.5px;
   padding: 3px 8px;
   border-radius: 0px;
-  background: rgba(0, 0, 0, 0.85);
+  background: rgba(0, 0, 0, 0.88);
   color: #ffffff !important;
-  backdrop-filter: blur(4px);
   border: 1px solid rgba(255, 255, 255, 0.5);
   text-transform: uppercase;
   opacity: 1 !important;
@@ -5162,6 +5508,26 @@ body.paper-mode.paper-mode-white .mark-picker-popup {
   pointer-events: none;
 }
 
+.explorer-folders-list.cols-2 .folder-list-row.folder-drag-over-before::before,
+.explorer-folders-list.cols-3 .folder-list-row.folder-drag-over-before::before {
+  left: -4px;
+  right: auto;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  height: auto;
+}
+
+.explorer-folders-list.cols-2 .folder-list-row.folder-drag-over-after::after,
+.explorer-folders-list.cols-3 .folder-list-row.folder-drag-over-after::after {
+  left: auto;
+  right: -4px;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  height: auto;
+}
+
 .explorer-sort-btn.reset-btn:hover {
   border-color: var(--sb-accent, #3b82f6);
   color: var(--sb-accent, #3b82f6);
@@ -5684,6 +6050,11 @@ html[data-sidebar-pos="right"][data-main-white="true"] #sidebar {
   color: #475569 !important;
 }
 
+[data-main-white="true"] .explorer-cover-dock {
+  background: #F8FAFC !important;
+  border-color: #CBD5E1 !important;
+}
+
 [data-main-white="true"] .explorer-sort-btn:hover {
   background: #F1F5F9 !important;
   color: #0F172A !important;
@@ -5736,7 +6107,8 @@ html[data-sidebar-pos="right"][data-main-white="true"] #sidebar {
 }
 
 [data-main-white="true"] .folder-card-name,
-[data-main-white="true"] .folder-list-name {
+[data-main-white="true"] .folder-list-name,
+[data-main-white="true"] .folder-mini-name {
   color: #0F172A !important;
 }
 
@@ -5747,7 +6119,8 @@ html[data-sidebar-pos="right"][data-main-white="true"] #sidebar {
 }
 
 [data-main-white="true"] .folder-card-icon-wrap,
-[data-main-white="true"] .folder-list-icon-wrap {
+[data-main-white="true"] .folder-list-icon-wrap,
+[data-main-white="true"] .folder-mini-icon-wrap {
   background: #F8FAFC !important;
   border: 1px solid #E2E8F0 !important;
 }
@@ -5758,19 +6131,29 @@ html[data-sidebar-pos="right"][data-main-white="true"] #sidebar {
 }
 
 [data-main-white="true"] .folder-card-subinfo,
-[data-main-white="true"] .folder-list-subinfo {
+[data-main-white="true"] .folder-list-subinfo,
+[data-main-white="true"] .folder-mini-subinfo {
   color: #64748B !important;
 }
 
+[data-main-white="true"] .folder-mini-actions,
+[data-main-white="true"] .explorer-folders-list.cols-2 .folder-card-actions,
+[data-main-white="true"] .explorer-folders-list.cols-3 .folder-card-actions {
+  background: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+}
+
 [data-main-white="true"] .folder-card-prefix-btn,
-[data-main-white="true"] .folder-card-rename-btn {
+[data-main-white="true"] .folder-card-rename-btn,
+[data-main-white="true"] .folder-card-delete-btn {
   background: #FFFFFF !important;
   border-color: #CBD5E1 !important;
   color: #475569 !important;
 }
 
 [data-main-white="true"] .folder-card-prefix-btn:hover,
-[data-main-white="true"] .folder-card-rename-btn:hover {
+[data-main-white="true"] .folder-card-rename-btn:hover,
+[data-main-white="true"] .folder-card-delete-btn:hover {
   background: #F1F5F9 !important;
   color: #0F172A !important;
   border-color: #94A3B8 !important;
@@ -7026,6 +7409,9 @@ html[data-sidebar-pos="right"][data-theme-key="white"] #sidebar {
 [data-theme-key="white"][data-main-white="true"] .explorer-btn:not(.primary),
 [data-theme-key="white"][data-main-white="true"] .explorer-search-box,
 [data-theme-key="white"][data-main-white="true"] .explorer-sort-btn:not(.active),
+[data-theme-key="white"][data-main-white="true"] .explorer-cover-dock,
+[data-theme-key="white"][data-main-white="true"] .explorer-cover-color-input,
+[data-theme-key="white"][data-main-white="true"] .explorer-cover-palette-preview,
 [data-theme-key="white"][data-main-white="true"] .explorer-layout-group,
 [data-theme-key="white"][data-main-white="true"] .explorer-layout-btn:not(.active),
 [data-theme-key="white"][data-main-white="true"] .explorer-scope-pill:not(.active),
@@ -7421,6 +7807,8 @@ html[data-sidebar-pos="right"][data-theme-key="gray"] #sidebar {
 }
 [data-theme-key="gray"]:not([data-main-white="true"]) .explorer-btn:not(.primary),
 [data-theme-key="gray"]:not([data-main-white="true"]) .explorer-sort-btn:not(.active),
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-cover-color-input,
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-cover-palette-preview,
 [data-theme-key="gray"]:not([data-main-white="true"]) .explorer-scope-pill:not(.active),
 [data-theme-key="gray"]:not([data-main-white="true"]) .explorer-layout-group,
 [data-theme-key="gray"]:not([data-main-white="true"]) .explorer-bulk-tool-btn:not(.delete),
@@ -7428,6 +7816,10 @@ html[data-sidebar-pos="right"][data-theme-key="gray"] #sidebar {
   background: #FFFFFF;
   border-color: #8C8C8C;
   color: #1F1F1F;
+}
+[data-theme-key="gray"]:not([data-main-white="true"]) .explorer-cover-dock {
+  background: #F4F4F4;
+  border-color: #8C8C8C;
 }
 [data-theme-key="gray"] #toolbar .tool-btn.primary,
 [data-theme-key="gray"][data-main-white="true"] #toolbar .tool-btn.primary,

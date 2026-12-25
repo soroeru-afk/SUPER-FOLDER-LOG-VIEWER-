@@ -2,7 +2,51 @@
 // フォルダー別スマートビジュアル＆カバー生成ユーティリティ
 // ============================================================================
 
-export type FolderCoverStyle = 'illustration' | 'photo' | 'pattern';
+import colConcreteWeatheredUrl from './assets/images/col_concrete_weathered_1798191732650.jpg';
+import colConcreteTerrazzoUrl from './assets/images/col_concrete_terrazzo_1798191759343.jpg';
+import colConcreteBoardformedUrl from './assets/images/col_concrete_boardformed_1798201206349.jpg';
+import colWoodWalnutUrl from './assets/images/col_wood_walnut_1798191732246.jpg';
+import colWoodDriftwoodUrl from './assets/images/col_wood_driftwood_1798191760930.jpg';
+import colWoodCharredUrl from './assets/images/col_wood_charred_1798201208602.jpg';
+import colLeavesForestUrl from './assets/images/col_leaves_forest_1798191732121.jpg';
+import colLeavesAutumnUrl from './assets/images/col_leaves_autumn_1798191758770.jpg';
+import colLeavesMossUrl from './assets/images/col_leaves_moss_1798201208914.jpg';
+import colEarthTerracottaUrl from './assets/images/col_earth_terracotta_1798191730871.jpg';
+import colEarthBasaltUrl from './assets/images/col_earth_basalt_1798191759640.jpg';
+import colEarthSandstoneUrl from './assets/images/col_earth_sandstone_1798201208746.jpg';
+import colBrickTerracottaUrl from './assets/images/col_brick_terracotta_1798191734747.jpg';
+import colBrickSlateUrl from './assets/images/col_brick_slate_1798191762702.jpg';
+import colBrickCinderUrl from './assets/images/col_brick_cinder_1798201209355.jpg';
+import colIceGlacialUrl from './assets/images/col_ice_glacial_1798191733996.jpg';
+import colIceFrostUrl from './assets/images/col_ice_frost_1798191760455.jpg';
+import colIceDeepUrl from './assets/images/col_ice_deep_1798201209645.jpg';
+
+export type FolderCoverStyle = 'illustration' | 'photo' | 'pattern' | 'solid';
+export type FolderColorTone =
+  | 'natural'
+  | 'gradient-mono'
+  | 'gradient-dual'
+  | 'dark-earth'
+  | 'smoky-pastel'
+  | 'monochrome'
+  | 'slate-navy'
+  | 'raw'
+  | 'custom';
+export type FolderTextureMixMode = 'random' | 'single';
+export type GradientDirection = 'light-to-dark' | 'dark-to-light';
+export type FolderTextureType =
+  | 'auto'
+  | 'concrete'
+  | 'wood'
+  | 'leaves'
+  | 'earth'
+  | 'brick'
+  | 'ice'
+  | 'hairline'
+  | 'grid'
+  | 'grain'
+  | 'dots'
+  | 'hatch';
 export type FolderCoverLayout = 'banner' | 'card-bg';
 export type FolderCoverPosition = 'top' | 'center' | 'bottom' | string | number;
 
@@ -24,6 +68,23 @@ export function parsePositionPercent(pos?: FolderCoverPosition): number {
 export interface FolderVisualSettings {
   enabled: boolean;
   style: FolderCoverStyle;
+  colorTone?: FolderColorTone;
+  customTintColor?: string;
+  solidColorTone?: FolderColorTone;
+  solidCustomTintColor?: string;
+  textureType?: FolderTextureType;
+  textureMixMode?: FolderTextureMixMode;
+  shuffleSeed?: number;
+  gradientBaseColor?: string;
+  gradientStartColor?: string;
+  gradientEndColor?: string;
+  gradientDirection?: GradientDirection;
+  deriveSubGradient?: boolean;
+  solidGradientBaseColor?: string;
+  solidGradientStartColor?: string;
+  solidGradientEndColor?: string;
+  solidGradientDirection?: GradientDirection;
+  solidDeriveSubGradient?: boolean;
   layout: FolderCoverLayout;
   opacity: number; // 0.1 ~ 1.0
   brightness?: number; // 0.7 ~ 1.4
@@ -36,6 +97,23 @@ export interface FolderVisualSettings {
 export const DEFAULT_FOLDER_VISUAL_SETTINGS: FolderVisualSettings = {
   enabled: false,
   style: 'illustration',
+  colorTone: 'dark-earth',
+  customTintColor: '#5C6B57',
+  solidColorTone: 'gradient-mono',
+  solidCustomTintColor: '#5C6B57',
+  textureType: 'auto',
+  textureMixMode: 'random',
+  shuffleSeed: 0,
+  gradientBaseColor: '#B85D43',
+  gradientStartColor: '#5B8A82',
+  gradientEndColor: '#A86B58',
+  gradientDirection: 'light-to-dark',
+  deriveSubGradient: true,
+  solidGradientBaseColor: '#B85D43',
+  solidGradientStartColor: '#5B8A82',
+  solidGradientEndColor: '#A86B58',
+  solidGradientDirection: 'light-to-dark',
+  solidDeriveSubGradient: true,
   layout: 'banner',
   opacity: 1.0,
   brightness: 1.05,
@@ -45,12 +123,92 @@ export const DEFAULT_FOLDER_VISUAL_SETTINGS: FolderVisualSettings = {
   customPositions: {}
 };
 
+export interface ActiveColorConfig {
+  colorTone: FolderColorTone;
+  customTintColor: string;
+  gradientBaseColor: string;
+  gradientStartColor: string;
+  gradientEndColor: string;
+  gradientDirection: GradientDirection;
+  deriveSubGradient: boolean;
+}
+
+export function getActiveColorConfig(
+  settings: FolderVisualSettings,
+  styleOverride?: FolderCoverStyle
+): ActiveColorConfig {
+  const style = styleOverride ?? settings.style;
+  if (style === 'solid') {
+    const rawTone = settings.solidColorTone || 'gradient-mono';
+    return {
+      colorTone: rawTone === 'natural' ? 'dark-earth' : rawTone,
+      customTintColor: settings.solidCustomTintColor || '#5C6B57',
+      gradientBaseColor: settings.solidGradientBaseColor || '#B85D43',
+      gradientStartColor: settings.solidGradientStartColor || '#5B8A82',
+      gradientEndColor: settings.solidGradientEndColor || '#A86B58',
+      gradientDirection: settings.solidGradientDirection || 'light-to-dark',
+      deriveSubGradient: settings.solidDeriveSubGradient !== false
+    };
+  }
+  return {
+    colorTone: settings.colorTone || 'dark-earth',
+    customTintColor: settings.customTintColor || '#5C6B57',
+    gradientBaseColor: settings.gradientBaseColor || '#B85D43',
+    gradientStartColor: settings.gradientStartColor || '#5B8A82',
+    gradientEndColor: settings.gradientEndColor || '#A86B58',
+    gradientDirection: settings.gradientDirection || 'light-to-dark',
+    deriveSubGradient: settings.deriveSubGradient !== false
+  };
+}
+
+export function withUpdatedActiveColor(
+  settings: FolderVisualSettings,
+  patch: Partial<ActiveColorConfig>,
+  styleOverride?: FolderCoverStyle
+): FolderVisualSettings {
+  const style = styleOverride ?? settings.style;
+  const next: FolderVisualSettings = { ...settings };
+  if (style === 'solid') {
+    if (patch.colorTone !== undefined) {
+      next.solidColorTone = patch.colorTone === 'natural' ? 'dark-earth' : patch.colorTone;
+    }
+    if (patch.customTintColor !== undefined) next.solidCustomTintColor = patch.customTintColor;
+    if (patch.gradientBaseColor !== undefined) next.solidGradientBaseColor = patch.gradientBaseColor;
+    if (patch.gradientStartColor !== undefined) next.solidGradientStartColor = patch.gradientStartColor;
+    if (patch.gradientEndColor !== undefined) next.solidGradientEndColor = patch.gradientEndColor;
+    if (patch.gradientDirection !== undefined) next.solidGradientDirection = patch.gradientDirection;
+    if (patch.deriveSubGradient !== undefined) next.solidDeriveSubGradient = patch.deriveSubGradient;
+    return next;
+  }
+  if (patch.colorTone !== undefined) next.colorTone = patch.colorTone;
+  if (patch.customTintColor !== undefined) next.customTintColor = patch.customTintColor;
+  if (patch.gradientBaseColor !== undefined) next.gradientBaseColor = patch.gradientBaseColor;
+  if (patch.gradientStartColor !== undefined) next.gradientStartColor = patch.gradientStartColor;
+  if (patch.gradientEndColor !== undefined) next.gradientEndColor = patch.gradientEndColor;
+  if (patch.gradientDirection !== undefined) next.gradientDirection = patch.gradientDirection;
+  if (patch.deriveSubGradient !== undefined) next.deriveSubGradient = patch.deriveSubGradient;
+  return next;
+}
+
 export function loadFolderVisualSettings(): FolderVisualSettings {
   try {
     const raw = localStorage.getItem('lv_folder_visual_settings');
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_FOLDER_VISUAL_SETTINGS, ...parsed };
+      const merged: FolderVisualSettings = { ...DEFAULT_FOLDER_VISUAL_SETTINGS, ...parsed };
+      if (parsed.solidColorTone === undefined && parsed.style === 'solid' && parsed.colorTone) {
+        merged.solidColorTone = parsed.colorTone === 'natural' ? 'gradient-mono' : parsed.colorTone;
+        if (parsed.customTintColor) merged.solidCustomTintColor = parsed.customTintColor;
+        if (parsed.gradientBaseColor) merged.solidGradientBaseColor = parsed.gradientBaseColor;
+        if (parsed.gradientStartColor) merged.solidGradientStartColor = parsed.gradientStartColor;
+        if (parsed.gradientEndColor) merged.solidGradientEndColor = parsed.gradientEndColor;
+        if (parsed.gradientDirection) merged.solidGradientDirection = parsed.gradientDirection;
+        if (parsed.deriveSubGradient !== undefined) merged.solidDeriveSubGradient = parsed.deriveSubGradient;
+      }
+      if (merged.solidColorTone === 'natural') {
+        merged.solidColorTone = 'dark-earth';
+      }
+      return merged;
     }
   } catch (e) {
     console.error('Failed to load folder visual settings', e);
@@ -822,31 +980,480 @@ export function getCategoryTheme(folderName: string): CategoryTheme {
   return DEFAULT_CATEGORY_THEME;
 }
 
+export interface TonePaletteEntry {
+  name: string;
+  base: string;
+  end: string;
+  ink: string;
+  isLight: boolean;
+}
+
+export type PaletteToneKey = 'dark-earth' | 'smoky-pastel' | 'monochrome' | 'slate-navy';
+
+export const FOLDER_COLOR_TONE_PALETTES: Record<PaletteToneKey, {
+  labelJa: string;
+  labelEn: string;
+  colors: TonePaletteEntry[];
+}> = {
+  'dark-earth': {
+    labelJa: 'ダークアース（色分け）',
+    labelEn: 'Dark Earth',
+    colors: [
+      { name: 'Olive Moss', base: '#748C5E', end: '#4E613E', ink: '#D2DFC5', isLight: false },
+      { name: 'Terracotta Rust', base: '#A86B58', end: '#784839', ink: '#EACBC1', isLight: false },
+      { name: 'Deep Teal', base: '#5B8A82', end: '#3D615B', ink: '#C3DFDA', isLight: false },
+      { name: 'Bronze Ochre', base: '#A68D5E', end: '#75623F', ink: '#EAE0CC', isLight: false },
+      { name: 'Iron Slate', base: '#667994', end: '#455469', ink: '#CBD6E6', isLight: false },
+      { name: 'Warm Umber', base: '#8F7564', end: '#635043', ink: '#E0D2C8', isLight: false },
+      { name: 'Smoked Plum', base: '#8C6D7B', end: '#614954', ink: '#DFCDD5', isLight: false },
+      { name: 'Charcoal Stone', base: '#7B8087', end: '#53575C', ink: '#D4D7DC', isLight: false }
+    ]
+  },
+  'smoky-pastel': {
+    labelJa: 'スモーキーパステル（色分け）',
+    labelEn: 'Smoky Pastel',
+    colors: [
+      { name: 'Dusty Blue', base: '#9BB5D4', end: '#7F99B8', ink: '#2B3A4A', isLight: true },
+      { name: 'Sage Mist', base: '#96BEA3', end: '#7AA387', ink: '#273B2E', isLight: true },
+      { name: 'Warm Sand', base: '#D4BFA8', end: '#B8A28B', ink: '#42362B', isLight: true },
+      { name: 'Ash Lavender', base: '#B3A6CA', end: '#9789B0', ink: '#363042', isLight: true },
+      { name: 'Muted Clay', base: '#CC9E99', end: '#B0827D', ink: '#452E2C', isLight: true },
+      { name: 'Pale Pewter', base: '#A6B5C2', end: '#8B9AA8', ink: '#2D363E', isLight: true },
+      { name: 'Soft Lichen', base: '#B2BD97', end: '#96A17B', ink: '#343A26', isLight: true },
+      { name: 'Fog Taupe', base: '#C4B7AA', end: '#A89B8E', ink: '#3C342D', isLight: true }
+    ]
+  },
+  'monochrome': {
+    labelJa: 'モノトーン（濃淡）',
+    labelEn: 'Monochrome',
+    colors: [
+      { name: 'Obsidian', base: '#52525B', end: '#36363D', ink: '#D4D4D8', isLight: false },
+      { name: 'Graphite', base: '#686873', end: '#4A4A52', ink: '#E4E4E7', isLight: false },
+      { name: 'Carbon', base: '#7E7E8A', end: '#5C5C66', ink: '#E4E4E7', isLight: false },
+      { name: 'Steel Gray', base: '#9494A0', end: '#71717D', ink: '#18181B', isLight: true },
+      { name: 'Titanium', base: '#ABABB5', end: '#888894', ink: '#18181B', isLight: true },
+      { name: 'Concrete', base: '#C0C5CE', end: '#9EA4AE', ink: '#1F2937', isLight: true },
+      { name: 'Ash Silver', base: '#D1D5DC', end: '#B0B6BF', ink: '#27272A', isLight: true },
+      { name: 'Matte Paper', base: '#E2E5EB', end: '#C2C7D0', ink: '#27272A', isLight: true }
+    ]
+  },
+  'slate-navy': {
+    labelJa: 'スレートネイビー（色分け）',
+    labelEn: 'Slate Navy',
+    colors: [
+      { name: 'Deep Navy', base: '#4B678A', end: '#324761', ink: '#BFD0E3', isLight: false },
+      { name: 'Industrial Blue', base: '#547494', end: '#395169', ink: '#C5D6E8', isLight: false },
+      { name: 'Harbor Slate', base: '#5E7C99', end: '#41576E', ink: '#CCDCEB', isLight: false },
+      { name: 'Night Petrol', base: '#477582', end: '#2E515B', ink: '#BEDAE0', isLight: false },
+      { name: 'Storm Gray', base: '#62778C', end: '#445463', ink: '#CEDAE6', isLight: false },
+      { name: 'Cadet Steel', base: '#6D849E', end: '#4D5F73', ink: '#D4E0ED', isLight: false },
+      { name: 'Midnight Ink', base: '#54627D', end: '#394459', ink: '#C7D0E0', isLight: false },
+      { name: 'Nordic Slate', base: '#597282', end: '#3D505C', ink: '#C8D8E3', isLight: false }
+    ]
+  }
+};
+
+export type TactileMaterialKey = 'concrete' | 'wood' | 'leaves' | 'earth' | 'brick' | 'ice';
+export type GeometricTextureKey = 'hairline' | 'grid' | 'grain' | 'dots' | 'hatch';
+
+export interface TactileColorVariant {
+  labelJa: string;
+  labelEn: string;
+  badge: string;
+  url: string;
+}
+
+export const TACTILE_MATERIALS: Record<TactileMaterialKey, {
+  labelJa: string;
+  labelEn: string;
+  badge: string;
+  url: string;
+  colorVariants: TactileColorVariant[];
+}> = {
+  concrete: {
+    labelJa: 'コンクリート (3種)',
+    labelEn: 'Concrete (3)',
+    badge: 'CONCRETE',
+    url: colConcreteWeatheredUrl,
+    colorVariants: [
+      { labelJa: '打放しコンクリート', labelEn: 'Weathered Concrete', badge: 'CONCRETE · RAW', url: colConcreteWeatheredUrl },
+      { labelJa: '骨材・粗面モルタル', labelEn: 'Aggregate Mortar', badge: 'CONCRETE · AGGREGATE', url: colConcreteTerrazzoUrl },
+      { labelJa: '木型枠コンクリート', labelEn: 'Board-Formed', badge: 'CONCRETE · FORMED', url: colConcreteBoardformedUrl }
+    ]
+  },
+  wood: {
+    labelJa: '木肌・木目 (3種)',
+    labelEn: 'Wood & Bark (3)',
+    badge: 'WOOD',
+    url: colWoodWalnutUrl,
+    colorVariants: [
+      { labelJa: 'ウォールナット木目', labelEn: 'Walnut Grain', badge: 'WOOD · WALNUT', url: colWoodWalnutUrl },
+      { labelJa: '流木・樹皮', labelEn: 'Driftwood & Bark', badge: 'WOOD · BARK', url: colWoodDriftwoodUrl },
+      { labelJa: '焼杉・黒炭木目', labelEn: 'Charred Cedar', badge: 'WOOD · CHARRED', url: colWoodCharredUrl }
+    ]
+  },
+  leaves: {
+    labelJa: '葉・落ち葉 (3種)',
+    labelEn: 'Foliage & Leaves (3)',
+    badge: 'FOLIAGE',
+    url: colLeavesForestUrl,
+    colorVariants: [
+      { labelJa: '深緑・シダ葉', labelEn: 'Forest Green', badge: 'LEAVES · FOREST', url: colLeavesForestUrl },
+      { labelJa: '落ち葉・紅葉', labelEn: 'Autumn Leaves', badge: 'LEAVES · AUTUMN', url: colLeavesAutumnUrl },
+      { labelJa: '苔・セージ小葉', labelEn: 'Sage Moss', badge: 'LEAVES · MOSS', url: colLeavesMossUrl }
+    ]
+  },
+  earth: {
+    labelJa: '地面・土石 (3種)',
+    labelEn: 'Earth & Soil (3)',
+    badge: 'EARTH',
+    url: colEarthTerracottaUrl,
+    colorVariants: [
+      { labelJa: '乾いた赤土', labelEn: 'Dry Clay Earth', badge: 'EARTH · CLAY', url: colEarthTerracottaUrl },
+      { labelJa: '黒玄武岩・森林土', labelEn: 'Basalt & Soil', badge: 'EARTH · BASALT', url: colEarthBasaltUrl },
+      { labelJa: '砂岩・地層', labelEn: 'Desert Sandstone', badge: 'EARTH · SANDSTONE', url: colEarthSandstoneUrl }
+    ]
+  },
+  brick: {
+    labelJa: 'レンガ・石積 (3種)',
+    labelEn: 'Brick & Masonry (3)',
+    badge: 'BRICK',
+    url: colBrickTerracottaUrl,
+    colorVariants: [
+      { labelJa: '赤レンガ壁', labelEn: 'Terracotta Brick', badge: 'BRICK · CLAY', url: colBrickTerracottaUrl },
+      { labelJa: '黒石積・スレート', labelEn: 'Slate Masonry', badge: 'BRICK · SLATE', url: colBrickSlateUrl },
+      { labelJa: 'セメントブロック', labelEn: 'Cinder Block', badge: 'BRICK · CINDER', url: colBrickCinderUrl }
+    ]
+  },
+  ice: {
+    labelJa: '氷・霜結晶 (3種)',
+    labelEn: 'Ice & Frost (3)',
+    badge: 'ICE',
+    url: colIceGlacialUrl,
+    colorVariants: [
+      { labelJa: '氷河・ブルーアイス', labelEn: 'Glacial Ice', badge: 'ICE · GLACIAL', url: colIceGlacialUrl },
+      { labelJa: '霜・氷結晶', labelEn: 'Frost Crust', badge: 'ICE · FROST', url: colIceFrostUrl },
+      { labelJa: '深氷・ブラックアイス', labelEn: 'Deep Arctic Ice', badge: 'ICE · DEEP', url: colIceDeepUrl }
+    ]
+  },
+};
+
+const TACTILE_ROTATION: TactileMaterialKey[] = ['concrete', 'wood', 'leaves', 'earth', 'brick', 'ice'];
+
+export const ALL_TACTILE_VARIANTS: Array<TactileColorVariant & { matKey: TactileMaterialKey }> = [
+  ...TACTILE_MATERIALS.concrete.colorVariants.map(v => ({ ...v, matKey: 'concrete' as const })),
+  ...TACTILE_MATERIALS.wood.colorVariants.map(v => ({ ...v, matKey: 'wood' as const })),
+  ...TACTILE_MATERIALS.leaves.colorVariants.map(v => ({ ...v, matKey: 'leaves' as const })),
+  ...TACTILE_MATERIALS.earth.colorVariants.map(v => ({ ...v, matKey: 'earth' as const })),
+  ...TACTILE_MATERIALS.brick.colorVariants.map(v => ({ ...v, matKey: 'brick' as const })),
+  ...TACTILE_MATERIALS.ice.colorVariants.map(v => ({ ...v, matKey: 'ice' as const })),
+];
+
+const GEOMETRIC_LABELS: Record<GeometricTextureKey, string> = {
+  hairline: 'HAIRLINE',
+  grid: 'GRID',
+  grain: 'GRAIN',
+  dots: 'DOTS',
+  hatch: 'HATCH'
+};
+
+function isTactileMaterial(t: FolderTextureType): t is TactileMaterialKey {
+  return t === 'concrete' || t === 'wood' || t === 'leaves' || t === 'earth' || t === 'brick' || t === 'ice';
+}
+
+function hashFolderSeed(name: string): number {
+  const clean = (name || 'folder').replace(/^[\d_.\-\s]+/, '').trim() || name || 'folder';
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash >>> 0);
+}
+
+// ============================================================================
+// カラーステップ・グラデーション ＆ 子カテゴリー派生グラデーション計算
+// ============================================================================
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function normalizeHex(hex?: string, fallback = '#B85D43'): string {
+  return hex && /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toUpperCase() : fallback;
+}
+
+export function hexToHsl(hex: string): { h: number; s: number; l: number } {
+  const clean = normalizeHex(hex);
+  const r = parseInt(clean.slice(1, 3), 16) / 255;
+  const g = parseInt(clean.slice(3, 5), 16) / 255;
+  const b = parseInt(clean.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      default: h = (r - g) / d + 4; break;
+    }
+    h *= 60;
+  }
+  return { h, s: s * 100, l: l * 100 };
+}
+
+export function hslToHex(h: number, s: number, l: number): string {
+  const hh = ((h % 360) + 360) % 360;
+  const ss = clamp(s, 0, 100) / 100;
+  const ll = clamp(l, 0, 100) / 100;
+  const c = (1 - Math.abs(2 * ll - 1)) * ss;
+  const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+  const m = ll - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (hh < 60) { r = c; g = x; b = 0; }
+  else if (hh < 120) { r = x; g = c; b = 0; }
+  else if (hh < 180) { r = 0; g = c; b = x; }
+  else if (hh < 240) { r = 0; g = x; b = c; }
+  else if (hh < 300) { r = x; g = 0; b = c; }
+  else { r = c; g = 0; b = x; }
+  const toHex = (n: number) => Math.round((n + m) * 255).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+}
+
+export function interpolateHexHsl(hexA: string, hexB: string, t: number): string {
+  const ratio = clamp(t, 0, 1);
+  const a = hexToHsl(hexA);
+  const b = hexToHsl(hexB);
+  let dh = b.h - a.h;
+  if (a.s < 2) {
+    dh = 0;
+    return hslToHex(b.h, a.s + (b.s - a.s) * ratio, a.l + (b.l - a.l) * ratio);
+  }
+  if (b.s < 2) {
+    return hslToHex(a.h, a.s + (b.s - a.s) * ratio, a.l + (b.l - a.l) * ratio);
+  }
+  if (dh > 180) dh -= 360;
+  if (dh < -180) dh += 360;
+  const h = a.h + dh * ratio;
+  const s = a.s + (b.s - a.s) * ratio;
+  const l = a.l + (b.l - a.l) * ratio;
+  return hslToHex(h, s, l);
+}
+
 /**
- * フォルダーに対応するカバー画像URLまたはSVG Data URIを取得
+ * 1色ベース（Tints→Shades）または2色グラデーション・子階層派生グラデーションの色を算出
  */
-export function getFolderCoverData(
-  folderName: string,
-  folderPath: string,
-  settings: FolderVisualSettings
-): {
+export function computeGradientStepHex(
+  index: number,
+  total: number,
+  settings: FolderVisualSettings,
+  parentAnchorHex?: string
+): string {
+  const colorCfg = getActiveColorConfig(settings);
+  const tRaw = total <= 1 ? 0.5 : clamp(index / (total - 1), 0, 1);
+  const t = colorCfg.gradientDirection === 'dark-to-light' ? 1 - tRaw : tRaw;
+  const tone = colorCfg.colorTone || 'gradient-mono';
+
+  // 子階層にいる＆派生グラデーション有効時は、親カテゴリーの色を軸にTints→Shades＋微細な類似色相シフトを作る
+  if (parentAnchorHex && colorCfg.deriveSubGradient) {
+    const p = hexToHsl(parentAnchorHex);
+    const lightTint = hslToHex(p.h - 10, clamp(p.s * 0.85, 8, 72), clamp(p.l + 22, 54, 84));
+    const deepShade = hslToHex(p.h + 12, clamp(p.s * 1.05, 8, 78), clamp(p.l - 20, 22, 46));
+    if (tRaw < 0.5) {
+      return interpolateHexHsl(
+        colorCfg.gradientDirection === 'dark-to-light' ? deepShade : lightTint,
+        parentAnchorHex,
+        tRaw * 2
+      );
+    }
+    return interpolateHexHsl(
+      parentAnchorHex,
+      colorCfg.gradientDirection === 'dark-to-light' ? lightTint : deepShade,
+      (tRaw - 0.5) * 2
+    );
+  }
+
+  if (tone === 'gradient-dual') {
+    const startHex = normalizeHex(colorCfg.gradientStartColor, '#5B8A82');
+    const endHex = normalizeHex(colorCfg.gradientEndColor, '#A86B58');
+    return interpolateHexHsl(startHex, endHex, tRaw);
+  }
+
+  // 単色Tints→Shades（画像3スタイル：1色から明→暗へステップ展開）
+  const baseHex = normalizeHex(colorCfg.gradientBaseColor, '#B85D43');
+  const b = hexToHsl(baseHex);
+  const tintHex = hslToHex(b.h, clamp(b.s * 0.78, 6, 75), clamp(Math.max(b.l + 26, 74), 68, 88));
+  const midHex = hslToHex(b.h, b.s, clamp(b.l, 38, 66));
+  const shadeHex = hslToHex(b.h, clamp(b.s * 1.06, 6, 82), clamp(Math.min(b.l - 24, 30), 18, 38));
+  if (t < 0.5) {
+    return interpolateHexHsl(tintHex, midHex, t * 2);
+  }
+  return interpolateHexHsl(midHex, shadeHex, (t - 0.5) * 2);
+}
+
+function buildCustomToneEntry(hex: string): TonePaletteEntry {
+  const clean = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#5C6B57';
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  const isLight = luma > 138;
+  const endR = Math.max(0, Math.round(r * 0.78));
+  const endG = Math.max(0, Math.round(g * 0.78));
+  const endB = Math.max(0, Math.round(b * 0.78));
+  const toHex = (n: number) => n.toString(16).padStart(2, '0');
+  return {
+    name: clean.toUpperCase(),
+    base: clean,
+    end: `#${toHex(endR)}${toHex(endG)}${toHex(endB)}`,
+    ink: isLight ? '#1E293B' : '#CBD5E1',
+    isLight
+  };
+}
+
+function buildMatteSolidSvgDataUri(entry: TonePaletteEntry): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120" width="100%" height="100%" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="m_g" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${entry.base}"/>
+        <stop offset="100%" stop-color="${entry.end}"/>
+      </linearGradient>
+    </defs>
+    <rect width="320" height="120" fill="url(#m_g)"/>
+    <line x1="0" y1="119" x2="320" y2="119" stroke="${entry.ink}" stroke-opacity="0.22" stroke-width="1"/>
+  </svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function buildTextureSvgDataUri(entry: TonePaletteEntry, texture: GeometricTextureKey): string {
+  const strokeOpacity = entry.isLight ? '0.42' : '0.38';
+  let patternDef = '';
+  let overlayRect = '';
+
+  if (texture === 'hairline') {
+    patternDef = `<pattern id="tex_p" width="32" height="7" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="1.5" x2="32" y2="1.5" stroke="${entry.ink}" stroke-opacity="${strokeOpacity}" stroke-width="1.2"/>
+      <line x1="0" y1="5" x2="32" y2="5" stroke="${entry.ink}" stroke-opacity="0.16" stroke-width="0.8"/>
+    </pattern>`;
+    overlayRect = `<rect width="320" height="120" fill="url(#tex_p)"/>`;
+  } else if (texture === 'grid') {
+    patternDef = `<pattern id="tex_p" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="${entry.ink}" stroke-opacity="${strokeOpacity}" stroke-width="1.1"/>
+      <path d="M 12 0 L 12 24 M 0 12 L 24 12" fill="none" stroke="${entry.ink}" stroke-opacity="0.15" stroke-width="0.7"/>
+    </pattern>`;
+    overlayRect = `<rect width="320" height="120" fill="url(#tex_p)"/>`;
+  } else if (texture === 'dots') {
+    patternDef = `<pattern id="tex_p" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="3.5" cy="3.5" r="1.4" fill="${entry.ink}" fill-opacity="${strokeOpacity}"/>
+      <circle cx="9.5" cy="9.5" r="1.1" fill="${entry.ink}" fill-opacity="0.22"/>
+    </pattern>`;
+    overlayRect = `<rect width="320" height="120" fill="url(#tex_p)"/>`;
+  } else if (texture === 'hatch') {
+    patternDef = `<pattern id="tex_p" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="10" stroke="${entry.ink}" stroke-opacity="${strokeOpacity}" stroke-width="1.4"/>
+    </pattern>`;
+    overlayRect = `<rect width="320" height="120" fill="url(#tex_p)"/>`;
+  } else {
+    patternDef = `<pattern id="tex_p" width="24" height="24" patternUnits="userSpaceOnUse">
+      <rect x="2" y="3" width="1.8" height="1.8" fill="${entry.ink}" fill-opacity="0.34"/>
+      <rect x="10" y="7" width="1.4" height="1.4" fill="${entry.ink}" fill-opacity="0.25"/>
+      <rect x="18" y="4" width="1.8" height="1.8" fill="${entry.ink}" fill-opacity="0.32"/>
+      <rect x="5" y="13" width="1.5" height="1.5" fill="${entry.ink}" fill-opacity="0.28"/>
+      <rect x="15" y="13" width="1.9" height="1.9" fill="${entry.ink}" fill-opacity="0.34"/>
+      <rect x="21" y="18" width="1.5" height="1.5" fill="${entry.ink}" fill-opacity="0.24"/>
+      <rect x="3" y="20" width="1.7" height="1.7" fill="${entry.ink}" fill-opacity="0.30"/>
+      <rect x="12" y="21" width="1.5" height="1.5" fill="${entry.ink}" fill-opacity="0.35"/>
+    </pattern>`;
+    overlayRect = `<rect width="320" height="120" fill="url(#tex_p)"/>`;
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120" width="100%" height="100%" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="t_bg" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${entry.base}"/>
+        <stop offset="100%" stop-color="${entry.end}"/>
+      </linearGradient>
+      ${patternDef}
+    </defs>
+    <rect width="320" height="120" fill="url(#t_bg)"/>
+    ${overlayRect}
+  </svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function isGradientTone(tone: FolderColorTone): boolean {
+  return tone === 'gradient-mono' || tone === 'gradient-dual';
+}
+
+function resolvePatternCandidateCount(settings: FolderVisualSettings): number {
+  const toneKey: FolderColorTone = getActiveColorConfig(settings).colorTone;
+  const texPref: FolderTextureType = settings.textureType || 'auto';
+  const isSingleLock = settings.textureMixMode === 'single';
+  const isCustomOrRaw = toneKey === 'custom' || toneKey === 'raw';
+  const isNatural = toneKey === 'natural';
+  const isGradient = isGradientTone(toneKey);
+  const paletteKey: PaletteToneKey = (isCustomOrRaw || isNatural || isGradient) ? 'dark-earth' : (toneKey as PaletteToneKey);
+
+  if (settings.style === 'solid') {
+    if (isGradient || isCustomOrRaw) return 1;
+    return FOLDER_COLOR_TONE_PALETTES[paletteKey].colors.length;
+  }
+  // pattern mode
+  if (texPref === 'auto') {
+    if (isSingleLock && (isNatural || isCustomOrRaw || isGradient)) return ALL_TACTILE_VARIANTS.length;
+    if (isNatural || isCustomOrRaw || isGradient) return ALL_TACTILE_VARIANTS.length; // 18 variants
+    return 24;
+  }
+  if (isTactileMaterial(texPref)) {
+    const varCount = TACTILE_MATERIALS[texPref].colorVariants.length; // 3 variants
+    if (isNatural || isCustomOrRaw || isGradient) return varCount;
+    return Math.max(varCount, FOLDER_COLOR_TONE_PALETTES[paletteKey].colors.length);
+  }
+  return (isCustomOrRaw || isGradient) ? 1 : FOLDER_COLOR_TONE_PALETTES[paletteKey].colors.length;
+}
+
+export interface FolderCoverDataResult {
   backgroundUrl: string;
   fallbackSvgDataUri: string;
   badge: string;
   gradient: [string, string];
+  tintColor?: string;
+  desaturate?: boolean;
+  blendMode?: 'multiply' | 'overlay' | 'normal';
   isCustom: boolean;
   currentIndex: number;
   totalCandidates: number;
   position: FolderCoverPosition;
   positionPercent: number;
   backgroundPosition: string;
-} {
+}
+
+export interface CoverSlotOverride {
+  variantIndex?: number;
+  paletteIndex?: number;
+  gradientTintHex?: string;
+  gradientStepInfo?: string;
+}
+
+/**
+ * フォルダーに対応するカバー画像URLまたはSVG Data URIを取得
+ */
+export function getFolderCoverData(
+  folderName: string,
+  folderPath: string,
+  settings: FolderVisualSettings,
+  displayIndex?: number,
+  slotOverride?: CoverSlotOverride
+): FolderCoverDataResult {
   const theme = getCategoryTheme(folderName);
   const key = folderPath || folderName;
   const customUrl = settings.customCovers?.[folderPath] || settings.customCovers?.[folderName];
   const hasCustom = !!customUrl;
 
-  // 画像位置の判定（個別設定 > 全体デフォルト > 'center'）
   const pos: FolderCoverPosition = settings.customPositions?.[folderPath] 
     ?? settings.customPositions?.[folderName] 
     ?? settings.defaultPosition 
@@ -855,26 +1462,36 @@ export function getFolderCoverData(
   const positionPercent = parsePositionPercent(pos);
   const backgroundPosition = `center ${positionPercent}%`;
 
-  const presets = settings.style === 'photo'
-    ? (theme.photoUrls && theme.photoUrls.length > 0 ? theme.photoUrls : DEFAULT_CATEGORY_THEME.photoUrls)
-    : (theme.illustrationSvgs && theme.illustrationSvgs.length > 0 ? theme.illustrationSvgs : DEFAULT_CATEGORY_THEME.illustrationSvgs);
-  
-  const totalCandidates = hasCustom ? 1 + presets.length : presets.length;
+  const colorCfg = getActiveColorConfig(settings);
+  const toneKey: FolderColorTone = colorCfg.colorTone;
+  const mixSeed = settings.shuffleSeed || 0;
+  const seed = hashFolderSeed((folderName || folderPath) + '::v4::' + mixSeed);
+  const hueSeed = hashFolderSeed((folderName || folderPath) + '::hue_v4::' + mixSeed);
+  const hasDisplayIdx = typeof displayIndex === 'number' && displayIndex >= 0;
+  const isPatternOrSolid = settings.style === 'pattern' || settings.style === 'solid';
+
+  const presetsCount = settings.style === 'photo'
+    ? (theme.photoUrls && theme.photoUrls.length > 0 ? theme.photoUrls.length : DEFAULT_CATEGORY_THEME.photoUrls.length)
+    : isPatternOrSolid
+      ? resolvePatternCandidateCount(settings)
+      : (theme.illustrationSvgs && theme.illustrationSvgs.length > 0 ? theme.illustrationSvgs.length : DEFAULT_CATEGORY_THEME.illustrationSvgs.length);
+
+  const totalCandidates = hasCustom ? 1 + presetsCount : presetsCount;
   const rawIdx = settings.variations?.[key] ?? settings.variations?.[folderName] ?? 0;
   const currentIndex = ((rawIdx % totalCandidates) + totalCandidates) % totalCandidates;
 
-  // テーマに対応するSVGイラストDataURI（常時フォールバックとして利用可能）
   const illustrations = theme.illustrationSvgs && theme.illustrationSvgs.length > 0 ? theme.illustrationSvgs : DEFAULT_CATEGORY_THEME.illustrationSvgs;
   const fallbackSvgClean = illustrations[0].trim();
   const defaultSvgDataUri = `data:image/svg+xml;utf8,${encodeURIComponent(fallbackSvgClean)}`;
 
-  // 1. 独自画像が登録されており、かつ現在のインデックスが 0 の場合 -> 独自画像を表示
   if (hasCustom && currentIndex === 0) {
     return {
       backgroundUrl: customUrl,
       fallbackSvgDataUri: defaultSvgDataUri,
-      badge: '✨ CUSTOM',
+      badge: 'CUSTOM',
       gradient: theme.gradient || ['#0f172a', '#1e293b'],
+      desaturate: false,
+      blendMode: 'normal',
       isCustom: true,
       currentIndex: 1,
       totalCandidates,
@@ -884,18 +1501,139 @@ export function getFolderCoverData(
     };
   }
 
-  // プリセット用インデックス (hasCustom の場合は 1〜N なので -1)
   const presetIdx = hasCustom ? currentIndex - 1 : currentIndex;
+
+  if (settings.style === 'pattern' || settings.style === 'solid') {
+    const texPref: FolderTextureType = settings.textureType || 'auto';
+    const isNatural = toneKey === 'natural';
+    const isGradient = isGradientTone(toneKey);
+    const effectivePaletteKey: PaletteToneKey = (toneKey === 'raw' || toneKey === 'custom' || isNatural || isGradient)
+      ? 'dark-earth'
+      : (toneKey as PaletteToneKey);
+
+    let entry: TonePaletteEntry;
+    let tintColor: string | undefined;
+    let blendMode: 'multiply' | 'overlay' | 'normal' = 'normal';
+    let desaturate = false;
+
+    if (toneKey === 'raw' || (isNatural && settings.style === 'pattern')) {
+      entry = { name: isNatural ? 'NATURAL' : 'RAW MONO', base: '#18181B', end: '#27272A', ink: '#A1A1AA', isLight: false };
+      tintColor = undefined;
+      blendMode = 'normal';
+      desaturate = toneKey === 'raw';
+    } else if (isGradient) {
+      const stepHex = slotOverride?.gradientTintHex || computeGradientStepHex(displayIndex ?? 0, Math.max(1, (displayIndex ?? 0) + 1), settings);
+      entry = buildCustomToneEntry(stepHex);
+      if (slotOverride?.gradientStepInfo) {
+        entry.name = slotOverride.gradientStepInfo;
+      }
+      tintColor = entry.base;
+      blendMode = 'multiply';
+      desaturate = true;
+    } else if (toneKey === 'custom') {
+      entry = buildCustomToneEntry(colorCfg.customTintColor || '#5C6B57');
+      tintColor = entry.base;
+      const r = parseInt(entry.base.slice(1, 3), 16);
+      const g = parseInt(entry.base.slice(3, 5), 16);
+      const b = parseInt(entry.base.slice(5, 7), 16);
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      blendMode = luma < 72 ? 'overlay' : 'multiply';
+      desaturate = true;
+    } else {
+      const palette = FOLDER_COLOR_TONE_PALETTES[effectivePaletteKey].colors;
+      const colorIdx = slotOverride?.paletteIndex !== undefined
+        ? ((slotOverride.paletteIndex + presetIdx) % palette.length)
+        : (((hueSeed + presetIdx * 3) % palette.length) + palette.length) % palette.length;
+      entry = palette[colorIdx];
+      tintColor = entry.base;
+      blendMode = 'multiply';
+      desaturate = true;
+    }
+
+    if (settings.style === 'solid') {
+      const svgUri = buildMatteSolidSvgDataUri(entry);
+      return {
+        backgroundUrl: svgUri,
+        fallbackSvgDataUri: '',
+        badge: isGradient ? `GRADIENT · ${entry.name}` : `MATTE · ${entry.name.toUpperCase()}`,
+        gradient: [entry.base, entry.end],
+        tintColor: undefined,
+        desaturate: false,
+        blendMode: 'normal',
+        isCustom: false,
+        currentIndex: currentIndex + 1,
+        totalCandidates,
+        position: pos,
+        positionPercent,
+        backgroundPosition
+      };
+    }
+
+    // 18種の写真素材ベース（自然カラー / 白黒 / パレット着色 / グラデーションすべて共通で利用可能）
+    if (texPref === 'auto' || isTactileMaterial(texPref)) {
+      const pool = texPref === 'auto'
+        ? ALL_TACTILE_VARIANTS
+        : TACTILE_MATERIALS[texPref].colorVariants;
+      let vIdx: number;
+      if (slotOverride?.variantIndex !== undefined) {
+        vIdx = ((slotOverride.variantIndex + presetIdx) % pool.length + pool.length) % pool.length;
+      } else if (settings.textureMixMode === 'single') {
+        vIdx = ((mixSeed + presetIdx) % pool.length + pool.length) % pool.length;
+      } else {
+        vIdx = (((hasDisplayIdx ? (seed + displayIndex!) : seed) + presetIdx) % pool.length + pool.length) % pool.length;
+      }
+      const variant = pool[vIdx];
+      const badgeLabel = isNatural ? variant.badge : `${variant.badge.split(' · ')[0]} · ${entry.name.toUpperCase()}`;
+
+      return {
+        backgroundUrl: variant.url,
+        fallbackSvgDataUri: '',
+        badge: badgeLabel,
+        gradient: isNatural ? ['#18181B', '#27272A'] : [entry.base, entry.end],
+        tintColor,
+        desaturate,
+        blendMode,
+        isCustom: false,
+        currentIndex: currentIndex + 1,
+        totalCandidates,
+        position: pos,
+        positionPercent,
+        backgroundPosition
+      };
+    }
+
+    // Geometric SVG texture (hairline / grid / grain / dots / hatch)
+    const geoKey = texPref as GeometricTextureKey;
+    const svgUri = buildTextureSvgDataUri(entry, geoKey);
+    return {
+      backgroundUrl: svgUri,
+      fallbackSvgDataUri: '',
+      badge: `${GEOMETRIC_LABELS[geoKey]} · ${entry.name.toUpperCase()}`,
+      gradient: [entry.base, entry.end],
+      tintColor: undefined,
+      desaturate: false,
+      blendMode: 'normal',
+      isCustom: false,
+      currentIndex: currentIndex + 1,
+      totalCandidates,
+      position: pos,
+      positionPercent,
+      backgroundPosition
+    };
+  }
+
   const currentSvgClean = illustrations[presetIdx % illustrations.length].trim();
   const currentSvgDataUri = `data:image/svg+xml;utf8,${encodeURIComponent(currentSvgClean)}`;
 
   if (settings.style === 'photo') {
-    const photoUrl = presets[presetIdx % presets.length];
+    const photos = theme.photoUrls && theme.photoUrls.length > 0 ? theme.photoUrls : DEFAULT_CATEGORY_THEME.photoUrls;
+    const photoUrl = photos[presetIdx % photos.length];
     return {
       backgroundUrl: photoUrl,
       fallbackSvgDataUri: '', // 写真モード時はイラストを背後に重ねず、背景グラデーションから直接写真をロード
       badge: theme.badge,
       gradient: theme.gradient,
+      blendMode: 'normal',
       isCustom: false,
       currentIndex: currentIndex + 1,
       totalCandidates,
@@ -911,6 +1649,7 @@ export function getFolderCoverData(
     fallbackSvgDataUri: currentSvgDataUri,
     badge: theme.badge,
     gradient: theme.gradient,
+    blendMode: 'normal',
     isCustom: false,
     currentIndex: currentIndex + 1,
     totalCandidates,
@@ -918,6 +1657,123 @@ export function getFolderCoverData(
     positionPercent,
     backgroundPosition
   };
+}
+
+/**
+ * 親フォルダーのパス階層をルートから辿り、現在開いているカテゴリーの基準色（グラデーション上の色）を算出
+ */
+export function resolveCategoryAnchorColor(
+  targetPath: string | null,
+  getSiblingsAtParent: (parentPath: string | null) => string[],
+  settings: FolderVisualSettings
+): string | undefined {
+  if (!targetPath) return undefined;
+  if (settings.style !== 'pattern' && settings.style !== 'solid') return undefined;
+  const toneKey: FolderColorTone = getActiveColorConfig(settings).colorTone;
+  if (!isGradientTone(toneKey)) return undefined;
+
+  const segments = targetPath.split('/');
+  let anchorHex: string | undefined = undefined;
+  let currentPath = '';
+
+  for (let d = 0; d < segments.length; d++) {
+    const parentPath = d === 0 ? null : currentPath;
+    currentPath = d === 0 ? segments[0] : `${currentPath}/${segments[d]}`;
+    const siblings = getSiblingsAtParent(parentPath);
+    const total = Math.max(1, siblings.length);
+    const idx = Math.max(0, siblings.indexOf(currentPath));
+    anchorHex = computeGradientStepHex(idx, total, settings, anchorHex);
+  }
+
+  return anchorHex;
+}
+
+/**
+ * サブカテゴリー一覧全体に対して、互い違いの縞模様や隣り合わせ被りを防いだランダム配置＆グラデーションを一括算出
+ */
+export function computeSubCategoryCoverMap(
+  items: Array<{ name: string; shortName: string }>,
+  settings: FolderVisualSettings,
+  parentAnchorHex?: string
+): Record<string, FolderCoverDataResult> {
+  const result: Record<string, FolderCoverDataResult> = {};
+  if (!settings.enabled || items.length === 0) return result;
+
+  const toneKey: FolderColorTone = getActiveColorConfig(settings).colorTone;
+  const texPref: FolderTextureType = settings.textureType || 'auto';
+  const mixSeed = settings.shuffleSeed || 0;
+  const isSingleLock = settings.textureMixMode === 'single';
+  const isGradient = isGradientTone(toneKey);
+  const isPaletteTone = !isGradient && toneKey !== 'natural' && toneKey !== 'raw' && toneKey !== 'custom';
+  const effectivePaletteKey: PaletteToneKey = isPaletteTone ? (toneKey as PaletteToneKey) : 'dark-earth';
+  const paletteLen = FOLDER_COLOR_TONE_PALETTES[effectivePaletteKey].colors.length;
+
+  const texPoolLen = (settings.style === 'pattern' && (texPref === 'auto' || isTactileMaterial(texPref)))
+    ? (texPref === 'auto' ? ALL_TACTILE_VARIANTS.length : TACTILE_MATERIALS[texPref].colorVariants.length)
+    : 0;
+
+  const assignedVariants: number[] = [];
+  const assignedPalettes: number[] = [];
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const override: CoverSlotOverride = {};
+
+    if (texPoolLen > 0) {
+      if (isSingleLock) {
+        const fixedSlot = ((mixSeed % texPoolLen) + texPoolLen) % texPoolLen;
+        assignedVariants.push(fixedSlot);
+        override.variantIndex = fixedSlot;
+      } else {
+        let v = hashFolderSeed(item.name + '::mat_v4::' + mixSeed) % texPoolLen;
+        if (texPoolLen >= 2) {
+          const prev1 = i >= 1 ? assignedVariants[i - 1] : -1;
+          const prev4 = i >= 4 ? assignedVariants[i - 4] : -1;
+          const prev3 = i >= 3 ? assignedVariants[i - 3] : -1;
+          for (let attempt = 0; attempt < texPoolLen; attempt++) {
+            const candidate = (v + attempt) % texPoolLen;
+            const clashesImmediate = candidate === prev1;
+            const clashesCol = texPoolLen >= 3 && (candidate === prev4 || (texPoolLen >= 4 && candidate === prev3));
+            if (!clashesImmediate && !clashesCol) {
+              v = candidate;
+              break;
+            }
+          }
+          // 最低でも左隣(prev1)だけは回避するフォールバック
+          if (v === prev1 && texPoolLen >= 2) {
+            v = (v + 1) % texPoolLen;
+          }
+        }
+        assignedVariants.push(v);
+        override.variantIndex = v;
+      }
+    }
+
+    if (isPaletteTone && (settings.style === 'pattern' || settings.style === 'solid')) {
+      let c = hashFolderSeed(item.name + '::pal_v4::' + mixSeed) % paletteLen;
+      const prevC1 = i >= 1 ? assignedPalettes[i - 1] : -1;
+      const prevC4 = i >= 4 ? assignedPalettes[i - 4] : -1;
+      const prevC3 = i >= 3 ? assignedPalettes[i - 3] : -1;
+      for (let attempt = 0; attempt < paletteLen; attempt++) {
+        const candidate = (c + attempt) % paletteLen;
+        if (candidate !== prevC1 && candidate !== prevC4 && candidate !== prevC3) {
+          c = candidate;
+          break;
+        }
+      }
+      assignedPalettes.push(c);
+      override.paletteIndex = c;
+    }
+
+    if (isGradient && (settings.style === 'pattern' || settings.style === 'solid')) {
+      override.gradientTintHex = computeGradientStepHex(i, items.length, settings, parentAnchorHex);
+      override.gradientStepInfo = `${i + 1}/${items.length}`;
+    }
+
+    result[item.name] = getFolderCoverData(item.shortName, item.name, settings, i, override);
+  }
+
+  return result;
 }
 
 /**
@@ -934,11 +1790,13 @@ export function shuffleFolderCover(
   const customUrl = settings.customCovers?.[folderPath] || settings.customCovers?.[folderName];
   const hasCustom = !!customUrl;
 
-  const presets = settings.style === 'photo' 
-    ? (theme.photoUrls && theme.photoUrls.length > 0 ? theme.photoUrls : DEFAULT_CATEGORY_THEME.photoUrls)
-    : (theme.illustrationSvgs && theme.illustrationSvgs.length > 0 ? theme.illustrationSvgs : DEFAULT_CATEGORY_THEME.illustrationSvgs);
+  const presetsLength = settings.style === 'photo'
+    ? (theme.photoUrls && theme.photoUrls.length > 0 ? theme.photoUrls.length : DEFAULT_CATEGORY_THEME.photoUrls.length)
+    : (settings.style === 'pattern' || settings.style === 'solid')
+      ? resolvePatternCandidateCount(settings)
+      : (theme.illustrationSvgs && theme.illustrationSvgs.length > 0 ? theme.illustrationSvgs.length : DEFAULT_CATEGORY_THEME.illustrationSvgs.length);
 
-  const totalCandidates = hasCustom ? 1 + presets.length : presets.length;
+  const totalCandidates = hasCustom ? 1 + presetsLength : presetsLength;
   const currentIdx = settings.variations?.[key] ?? settings.variations?.[folderName] ?? 0;
   const nextIdx = (currentIdx + 1) % totalCandidates;
 
@@ -1071,11 +1929,14 @@ export function preloadCoverImages(urls?: string[]) {
   });
 }
 
-// アプリ起動時にプリセットカバー写真を先行バックグラウンドロード
+// アプリ起動時に高精細フォト設定がONの場合のみプリセットカバー写真をバックグラウンドロード
 try {
   if (typeof window !== 'undefined') {
     setTimeout(() => {
-      preloadCoverImages();
+      const current = loadFolderVisualSettings();
+      if (current.enabled && current.style === 'photo') {
+        preloadCoverImages();
+      }
     }, 100);
   }
 } catch(e) {}

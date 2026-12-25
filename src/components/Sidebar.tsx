@@ -69,22 +69,204 @@ export const Sidebar = () => {
   };
 
   const visibleSidebarFiles = React.useMemo(() => {
-    let list = allFiles;
-    if (!showImageFiles) {
-      list = list.filter(f => !isImageFilename(f.filename));
-    }
+    let list = showImageFiles ? allFiles : allFiles.filter(f => !isImageFilename(f.filename));
     if (searchQueries.length === 0) return list;
+    const lowerQueries = searchQueries.map(q => q.toLowerCase());
     return list.filter(f => {
-      const q = searchQueries;
-      const fn = f.filename.toLowerCase();
-      const tit = f.title ? f.title.toLowerCase() : '';
-      const ct = f.content ? f.content.toLowerCase() : '';
-      return q.every(query => {
-        const lq = query.toLowerCase();
-        return fn.includes(lq) || tit.includes(lq) || ct.includes(lq);
+      const fnLower = f.filename.toLowerCase();
+      const titLower = f.title ? f.title.toLowerCase() : '';
+      const catLower = f.category ? f.category.toLowerCase() : '';
+      const dateStr = f.date || '';
+      let contentLower: string | null = null;
+      return lowerQueries.every(lq => {
+        if (fnLower.includes(lq) || titLower.includes(lq) || catLower.includes(lq) || dateStr.includes(lq)) {
+          return true;
+        }
+        if (contentLower === null) {
+          contentLower = f.content ? f.content.toLowerCase() : '';
+        }
+        return contentLower.includes(lq);
       });
     });
   }, [allFiles, searchQueries, showImageFiles]);
+
+  const sidebarRootFiles = React.useMemo(
+    () => visibleSidebarFiles.filter(f => !f.category),
+    [visibleSidebarFiles]
+  );
+
+  // カテゴリーツリー構造をメモ化（カテゴリータブ表示時のみ計算）
+  type SidebarCategoryNode = { name: string; files: FileObj[]; children: SidebarCategoryNode[]; totalCount: number; };
+  const sortedSidebarCategoryTree = React.useMemo(() => {
+    if (sidebarTab !== 'categories' || allCategories.length === 0) return [] as SidebarCategoryNode[];
+
+    const nodeMap = new Map<string, SidebarCategoryNode>();
+    const treeTop: SidebarCategoryNode[] = [];
+
+    allCategories.forEach(cat => {
+      const catFiles = showImageFiles ? cat.files : cat.files.filter(f => !isImageFilename(f.filename));
+      nodeMap.set(cat.name, { name: cat.name, files: catFiles, children: [], totalCount: catFiles.length });
+    });
+
+    allCategories.forEach(cat => {
+      const parts = cat.name.split('/');
+      let cur = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        cur = cur ? `${cur}/${parts[i]}` : parts[i];
+        if (!nodeMap.has(cur)) {
+          nodeMap.set(cur, { name: cur, files: [], children: [], totalCount: 0 });
+        }
+      }
+    });
+
+    const addedToTop = new Set<string>();
+    Array.from(nodeMap.values()).forEach(node => {
+      const parts = node.name.split('/');
+      if (parts.length > 1) {
+        const parentName = parts.slice(0, -1).join('/');
+        const parent = nodeMap.get(parentName);
+        if (parent) {
+          if (!parent.children.some(c => c.name === node.name)) {
+            parent.children.push(node);
+          }
+        } else if (!addedToTop.has(node.name)) {
+          treeTop.push(node);
+          addedToTop.add(node.name);
+        }
+      } else if (!addedToTop.has(node.name)) {
+        treeTop.push(node);
+        addedToTop.add(node.name);
+      }
+    });
+
+    const computeTotalCount = (node: SidebarCategoryNode): number => {
+      let count = node.files.length;
+      for (const child of node.children) {
+        count += computeTotalCount(child);
+      }
+      node.totalCount = count;
+      return count;
+    };
+    treeTop.forEach(node => computeTotalCount(node));
+
+    const isArchiveOrAiFolder = (name: string) => /過去ログ|アーカイブ|archive|agent|エージェント|ai/i.test(name);
+    const sortCategoryNodes = (nodes: SidebarCategoryNode[], parentName: string = '') => {
+      const isSubLevel = parentName !== '';
+      const orderList = customFolderOrders[parentName || '__root__'] || [];
+      const orderMap = new Map<string, number>();
+      for (let i = 0; i < orderList.length; i++) orderMap.set(orderList[i], i);
+
+      if (isSubLevel) {
+        if (orderList.length > 0) {
+          nodes.sort((a, b) => {
+            const posA = orderMap.get(a.name) ?? 999999;
+            const posB = orderMap.get(b.name) ?? 999999;
+            if (posA !== posB) return posA - posB;
+            const shortA = a.name.split('/').pop() || a.name;
+            const shortB = b.name.split('/').pop() || b.name;
+            const isDateA = isYearMonthFolderName(shortA);
+            const isDateB = isYearMonthFolderName(shortB);
+            if (isDateA && isDateB) return shortB.localeCompare(shortA, undefined, { numeric: true });
+            if (isDateA && !isDateB) return -1;
+            if (!isDateA && isDateB) return 1;
+            return shortA.localeCompare(shortB, 'ja', { numeric: true });
+          });
+        } else {
+          nodes.sort((a, b) => {
+            const shortA = a.name.split('/').pop() || a.name;
+            const shortB = b.name.split('/').pop() || b.name;
+            const isDateA = isYearMonthFolderName(shortA);
+            const isDateB = isYearMonthFolderName(shortB);
+            if (isDateA && isDateB) {
+              if (sortMode === 'date') {
+                return sortDirection === 'desc'
+                  ? shortB.localeCompare(shortA, undefined, { numeric: true })
+                  : shortA.localeCompare(shortB, undefined, { numeric: true });
+              }
+              return shortB.localeCompare(shortA, undefined, { numeric: true });
+            }
+            if (isDateA && !isDateB) return -1;
+            if (!isDateA && isDateB) return 1;
+            return shortA.localeCompare(shortB, 'ja', { numeric: true });
+          });
+        }
+      } else if (sortMode === 'custom') {
+        if (orderList.length > 0) {
+          nodes.sort((a, b) => {
+            const posA = orderMap.get(a.name) ?? 999999;
+            const posB = orderMap.get(b.name) ?? 999999;
+            if (posA !== posB) return posA - posB;
+            const shortA = a.name.split('/').pop() || a.name;
+            const shortB = b.name.split('/').pop() || b.name;
+            return shortA.localeCompare(shortB, 'ja', { numeric: true });
+          });
+        }
+      } else {
+        const isTarget = isArchiveOrAiFolder(parentName) || nodes.some(n => {
+          const short = n.name.split('/').pop() || n.name;
+          return isYearMonthFolderName(short);
+        });
+
+        if (isTarget || sortMode === 'name') {
+          nodes.sort((a, b) => {
+            const shortA = a.name.split('/').pop() || a.name;
+            const shortB = b.name.split('/').pop() || b.name;
+            const isDateA = isYearMonthFolderName(shortA);
+            const isDateB = isYearMonthFolderName(shortB);
+
+            if (isDateA && isDateB) {
+              if (sortMode === 'date') {
+                return sortDirection === 'desc'
+                  ? shortB.localeCompare(shortA, undefined, { numeric: true })
+                  : shortA.localeCompare(shortB, undefined, { numeric: true });
+              }
+              return shortB.localeCompare(shortA, undefined, { numeric: true });
+            }
+            if (isDateA && !isDateB) return -1;
+            if (!isDateA && isDateB) return 1;
+
+            if (sortMode === 'date') {
+              return sortDirection === 'desc'
+                ? shortB.localeCompare(shortA, 'ja', { numeric: true })
+                : shortA.localeCompare(shortB, 'ja', { numeric: true });
+            }
+            return sortDirection === 'asc'
+              ? shortA.localeCompare(shortB, 'ja', { numeric: true })
+              : shortB.localeCompare(shortA, 'ja', { numeric: true });
+          });
+        }
+      }
+
+      nodes.forEach(n => {
+        if (n.children && n.children.length > 0) {
+          sortCategoryNodes(n.children, n.name);
+        }
+      });
+    };
+    sortCategoryNodes(treeTop);
+    return treeTop;
+  }, [sidebarTab, allCategories, showImageFiles, customFolderOrders, sortMode, sortDirection]);
+
+  // アーカイブタブ用グループをメモ化（アーカイブタブ表示時のみ計算）
+  const sidebarArchiveData = React.useMemo(() => {
+    if (sidebarTab !== 'archive') return null;
+    const targetArchiveFiles = archiveScope === 'root' ? sidebarRootFiles : visibleSidebarFiles;
+    const byMonth: Record<string, { totalCount: number; days: Record<string, FileObj[]> }> = {};
+    targetArchiveFiles.forEach(f => {
+      const dKey = f.date || '__nodate__';
+      const mKey = dKey === '__nodate__' ? dKey : dKey.slice(0, 7);
+      if (!byMonth[mKey]) byMonth[mKey] = { totalCount: 0, days: {} };
+      if (!byMonth[mKey].days[dKey]) byMonth[mKey].days[dKey] = [];
+      byMonth[mKey].days[dKey].push(f);
+      byMonth[mKey].totalCount += 1;
+    });
+
+    const sortedMonthKeys = Object.keys(byMonth)
+      .filter(k => k !== '__nodate__')
+      .sort((a, b) => (sortMode === 'date' && sortDirection !== 'desc') ? a.localeCompare(b) : b.localeCompare(a));
+
+    return { targetArchiveFiles, byMonth, sortedMonthKeys };
+  }, [sidebarTab, archiveScope, sidebarRootFiles, visibleSidebarFiles, sortMode, sortDirection]);
 
   const isAnyGroupOpen = () => {
     const keys = Object.keys(categoryOpenState);
@@ -486,25 +668,19 @@ export const Sidebar = () => {
           <span className="category-arrow">▶</span>
         </button>
         <div className={`category-files ${isOpen ? 'open' : ''}`}>
-          {childrenGroups}
-          {files.map(f => renderFileBtn(f))}
+          {isOpen && (
+            <>
+              {childrenGroups}
+              {files.map(f => renderFileBtn(f))}
+            </>
+          )}
         </div>
       </div>
     );
   };
 
   const renderSidebarTopPinnedControls = () => {
-    let filtered = allFiles;
-    if (!showImageFiles) {
-      filtered = filtered.filter(f => !isImageFilename(f.filename));
-    }
-    if (searchQueries.length > 0) {
-      filtered = filtered.filter(f => {
-        const target = (f.title + ' ' + f.filename + ' ' + (f.category||'') + ' ' + (f.date||'') + ' ' + f.content).toLowerCase();
-        return searchQueries.every(q => target.includes(q.toLowerCase()));
-      });
-    }
-    const rootFiles = filtered.filter(f => !f.category);
+    const rootFiles = sidebarRootFiles;
     const archiveCount = archiveScope === 'root' ? rootFiles.length : visibleSidebarFiles.length;
     const isRootExplorerActive = viewMode === 'explorer' && !explorerCategory;
 
@@ -604,191 +780,19 @@ export const Sidebar = () => {
 
   const renderList = () => {
     const today = `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}-${String(new Date().getDate()).padStart(2,'0')}`;
-    let filtered = allFiles;
-    if (!showImageFiles) {
-      filtered = filtered.filter(f => !isImageFilename(f.filename));
-    }
-    if (searchQueries.length > 0) {
-      filtered = filtered.filter(f => {
-        const target = (f.title + ' ' + f.filename + ' ' + (f.category||'') + ' ' + (f.date||'') + ' ' + f.content).toLowerCase();
-        return searchQueries.every(q => target.includes(q.toLowerCase()));
-      });
-    }
-
-    const rootFiles = filtered.filter(f => !f.category);
+    const rootFiles = sidebarRootFiles;
     if (allCategories.length === 0 && rootFiles.length === 0) {
       return <div id="empty-msg">{t.sidebar.noFilesFound}</div>;
     }
 
-    type CategoryNode = { name: string; files: FileObj[]; children: CategoryNode[]; totalCount: number; };
-    const nodeMap = new Map<string, CategoryNode>();
-    const treeTop: CategoryNode[] = [];
-    
-    // 1. 各カテゴリーを初期登録
-    allCategories.forEach(cat => {
-      const catFiles = showImageFiles ? cat.files : cat.files.filter(f => !isImageFilename(f.filename));
-      nodeMap.set(cat.name, { name: cat.name, files: catFiles, children: [], totalCount: catFiles.length });
-    });
-
-    // 2. 欠落している中間親フォルダーを自動補完（ツリー寸断・孤立化・重複防止）
-    allCategories.forEach(cat => {
-      const parts = cat.name.split('/');
-      let cur = '';
-      for (let i = 0; i < parts.length - 1; i++) {
-        cur = cur ? `${cur}/${parts[i]}` : parts[i];
-        if (!nodeMap.has(cur)) {
-          nodeMap.set(cur, { name: cur, files: [], children: [], totalCount: 0 });
-        }
-      }
-    });
-
-    // 3. 親子関係を構築（親があれば必ず親のchildrenに格納、重複追加を防止）
-    const addedToTop = new Set<string>();
-
-    Array.from(nodeMap.values()).forEach(node => {
-      const parts = node.name.split('/');
-      if (parts.length > 1) {
-        const parentName = parts.slice(0, -1).join('/');
-        const parent = nodeMap.get(parentName);
-        if (parent) {
-          if (!parent.children.some(c => c.name === node.name)) {
-            parent.children.push(node);
-          }
-        } else {
-          if (!addedToTop.has(node.name)) {
-            treeTop.push(node);
-            addedToTop.add(node.name);
-          }
-        }
-      } else {
-        if (!addedToTop.has(node.name)) {
-          treeTop.push(node);
-          addedToTop.add(node.name);
-        }
-      }
-    });
-
-    const computeTotalCount = (node: CategoryNode): number => {
-      let count = node.files.length;
-      for (const child of node.children) {
-        count += computeTotalCount(child);
-      }
-      node.totalCount = count;
-      return count;
-    };
-    treeTop.forEach(node => computeTotalCount(node));
-
-    // フォルダ並び順のソート連動対応 (サブカテゴリーは常にカスタム順・自然順を固定維持)
-    const isYearMonthName = (name: string) => isYearMonthFolderName(name);
-    const isArchiveOrAiFolder = (name: string) => /過去ログ|アーカイブ|archive|agent|エージェント|ai/i.test(name);
-
-    const sortCategoryNodes = (nodes: CategoryNode[], parentName: string = '') => {
-      const isSubLevel = parentName !== '';
-      const orderList = customFolderOrders[parentName || '__root__'] || [];
-
-      if (isSubLevel) {
-        if (orderList.length > 0) {
-          nodes.sort((a, b) => {
-            const idxA = orderList.indexOf(a.name);
-            const idxB = orderList.indexOf(b.name);
-            const posA = idxA >= 0 ? idxA : 999999;
-            const posB = idxB >= 0 ? idxB : 999999;
-            if (posA !== posB) return posA - posB;
-            const shortA = a.name.split('/').pop() || a.name;
-            const shortB = b.name.split('/').pop() || b.name;
-            const isDateA = isYearMonthName(shortA);
-            const isDateB = isYearMonthName(shortB);
-            if (isDateA && isDateB) return shortB.localeCompare(shortA, undefined, { numeric: true });
-            if (isDateA && !isDateB) return -1;
-            if (!isDateA && isDateB) return 1;
-            return shortA.localeCompare(shortB, 'ja', { numeric: true });
-          });
-        } else {
-          nodes.sort((a, b) => {
-            const shortA = a.name.split('/').pop() || a.name;
-            const shortB = b.name.split('/').pop() || b.name;
-            const isDateA = isYearMonthName(shortA);
-            const isDateB = isYearMonthName(shortB);
-            if (isDateA && isDateB) {
-              if (sortMode === 'date') {
-                return sortDirection === 'desc'
-                  ? shortB.localeCompare(shortA, undefined, { numeric: true })
-                  : shortA.localeCompare(shortB, undefined, { numeric: true });
-              }
-              return shortB.localeCompare(shortA, undefined, { numeric: true });
-            }
-            if (isDateA && !isDateB) return -1;
-            if (!isDateA && isDateB) return 1;
-            return shortA.localeCompare(shortB, 'ja', { numeric: true });
-          });
-        }
-      } else if (sortMode === 'custom') {
-        if (orderList.length > 0) {
-          nodes.sort((a, b) => {
-            const idxA = orderList.indexOf(a.name);
-            const idxB = orderList.indexOf(b.name);
-            const posA = idxA >= 0 ? idxA : 999999;
-            const posB = idxB >= 0 ? idxB : 999999;
-            if (posA !== posB) return posA - posB;
-            const shortA = a.name.split('/').pop() || a.name;
-            const shortB = b.name.split('/').pop() || b.name;
-            return shortA.localeCompare(shortB, 'ja', { numeric: true });
-          });
-        }
-      } else {
-        const isTarget = isArchiveOrAiFolder(parentName) || nodes.some(n => {
-          const short = n.name.split('/').pop() || n.name;
-          return isYearMonthName(short);
-        });
-
-        if (isTarget || sortMode === 'name') {
-          nodes.sort((a, b) => {
-            const shortA = a.name.split('/').pop() || a.name;
-            const shortB = b.name.split('/').pop() || b.name;
-            const isDateA = isYearMonthName(shortA);
-            const isDateB = isYearMonthName(shortB);
-
-            if (isDateA && isDateB) {
-              if (sortMode === 'date') {
-                return sortDirection === 'desc'
-                  ? shortB.localeCompare(shortA, undefined, { numeric: true })
-                  : shortA.localeCompare(shortB, undefined, { numeric: true });
-              } else {
-                return shortB.localeCompare(shortA, undefined, { numeric: true });
-              }
-            }
-            if (isDateA && !isDateB) return -1;
-            if (!isDateA && isDateB) return 1;
-
-            if (sortMode === 'date') {
-              return sortDirection === 'desc'
-                ? shortB.localeCompare(shortA, 'ja', { numeric: true })
-                : shortA.localeCompare(shortB, 'ja', { numeric: true });
-            } else {
-              return sortDirection === 'asc'
-                ? shortA.localeCompare(shortB, 'ja', { numeric: true })
-                : shortB.localeCompare(shortA, 'ja', { numeric: true });
-            }
-          });
-        }
-      }
-
-      nodes.forEach(n => {
-        if (n.children && n.children.length > 0) {
-          sortCategoryNodes(n.children, n.name);
-        }
-      });
-    };
-    sortCategoryNodes(treeTop);
-
-    const buildCategoryTree = (node: CategoryNode, depth: number = 0, siblings: CategoryNode[] = []): React.ReactNode => {
+    const buildCategoryTree = (node: SidebarCategoryNode, depth: number = 0, siblings: SidebarCategoryNode[] = []): React.ReactNode => {
       const shortName = node.name.split('/').pop() || node.name;
       const displayLabel = depth > 0 ? (folderDisplayNames.get(node.name) || shortName) : shortName;
       const childNodes = node.children.map(child => buildCategoryTree(child, depth + 1, node.children));
 
       let reorderInfo: { canMoveUp: boolean; canMoveDown: boolean; onMoveUp: () => void; onMoveDown: () => void } | undefined;
-      if (depth > 0 && !isYearMonthName(shortName)) {
-        const movableSiblings = siblings.filter(s => !isYearMonthName(s.name.split('/').pop() || s.name));
+      if (depth > 0 && !isYearMonthFolderName(shortName)) {
+        const movableSiblings = siblings.filter(s => !isYearMonthFolderName(s.name.split('/').pop() || s.name));
         const pos = movableSiblings.findIndex(s => s.name === node.name);
         if (pos >= 0 && movableSiblings.length > 1) {
           reorderInfo = {
@@ -810,7 +814,7 @@ export const Sidebar = () => {
     // =========================================================================
     if (sidebarTab === 'categories') {
       if (allCategories.length > 0) {
-        treeTop.forEach(node => {
+        sortedSidebarCategoryTree.forEach(node => {
           elements.push(buildCategoryTree(node, 0));
         });
 
@@ -834,7 +838,6 @@ export const Sidebar = () => {
           );
         }
       } else {
-        // カテゴリーが存在しない場合
         if (rootFiles.length > 0) {
           rootFiles.forEach(f => elements.push(renderFileBtn(f)));
         } else {
@@ -850,8 +853,8 @@ export const Sidebar = () => {
     // =========================================================================
     // 02. 「アーカイブ」タブ：日付順（年月・日別）アーカイブを最上部から表示
     // =========================================================================
-    if (sidebarTab === 'archive') {
-      const targetArchiveFiles = archiveScope === 'root' ? rootFiles : visibleSidebarFiles;
+    if (sidebarTab === 'archive' && sidebarArchiveData) {
+      const { targetArchiveFiles, byMonth, sortedMonthKeys } = sidebarArchiveData;
 
       if (targetArchiveFiles.length === 0) {
         elements.push(
@@ -860,18 +863,8 @@ export const Sidebar = () => {
           </div>
         );
       } else {
-        const byMonth: Record<string, Record<string, FileObj[]>> = {};
-        targetArchiveFiles.forEach(f => {
-          const dKey = f.date || '__nodate__';
-          const mKey = dKey === '__nodate__' ? dKey : dKey.slice(0, 7);
-          if (!byMonth[mKey]) byMonth[mKey] = {};
-          if (!byMonth[mKey][dKey]) byMonth[mKey][dKey] = [];
-          byMonth[mKey][dKey].push(f);
-        });
-
-        // 日付なしファイルがある場合
         if (byMonth['__nodate__']) {
-          const nodateFiles = byMonth['__nodate__']['__nodate__'] || [];
+          const nodateFiles = byMonth['__nodate__'].days['__nodate__'] || [];
           if (nodateFiles.length > 0) {
             const isNoDateOpen = categoryOpenState['month:__nodate__'] ?? false;
             elements.push(
@@ -883,70 +876,53 @@ export const Sidebar = () => {
                   <span className="category-arrow">▶</span>
                 </button>
                 <div className={`category-files ${isNoDateOpen ? 'open' : ''}`}>
-                  {nodateFiles.map(f => renderFileBtn(f))}
+                  {isNoDateOpen && nodateFiles.map(f => renderFileBtn(f))}
                 </div>
               </div>
             );
           }
         }
 
-        // 年月グループのソートと描画（アーカイブは常に最新月・最新日が上に来るよう降順を維持）
-        Object.keys(byMonth)
-          .filter(k => k !== '__nodate__')
-          .sort((a, b) => {
-            if (sortMode === 'date') {
-              return sortDirection === 'desc' ? b.localeCompare(a) : a.localeCompare(b);
-            } else {
-              // 名前順モード時でも、アーカイブは古い月が上に来ないよう降順（最新月が上）を固定
-              return b.localeCompare(a);
-            }
-          })
-          .forEach(mKey => {
-            const isThisMonth = mKey === today.slice(0, 7);
-            const [my, mm] = mKey.split('-');
-            let mOpen = categoryOpenState['month:' + mKey] ?? isThisMonth;
-            if (searchQueries.length > 0) mOpen = true;
+        sortedMonthKeys.forEach(mKey => {
+          const isThisMonth = mKey === today.slice(0, 7);
+          const [my, mm] = mKey.split('-');
+          let mOpen = categoryOpenState['month:' + mKey] ?? isThisMonth;
+          if (searchQueries.length > 0) mOpen = true;
+          const monthEntry = byMonth[mKey];
 
-            elements.push(
-              <div className="category-group" data-group-key={'month:' + mKey} key={'month:' + mKey}>
-                <button className={`category-header ${mOpen ? 'open' : ''}`} onClick={() => setCategoryOpen('month:' + mKey, !mOpen)}>
-                  <span className="category-icon">{isThisMonth ? '🗓' : '📅'}</span>
-                  <span className="category-name">{isThisMonth ? `${parseInt(mm)}${t.sidebar.thisMonth}` : `${my}.${mm}`}</span>
-                  {isThisMonth && <span className="today-badge">THIS MONTH</span>}
-                  <span className="category-count">{Object.values(byMonth[mKey]).flat().length}</span>
-                  <span className="category-arrow">▶</span>
-                </button>
-                <div className={`category-files ${mOpen ? 'open' : ''}`}>
-                  {Object.keys(byMonth[mKey])
-                    .sort((a, b) => {
-                      if (sortMode === 'date') {
-                        return sortDirection === 'desc' ? b.localeCompare(a) : a.localeCompare(b);
-                      } else {
-                        // 名前順モード時でも日別グループは最新日が上
-                        return b.localeCompare(a);
-                      }
-                    })
-                    .map(dKey => {
-                      const isToday = dKey === today;
-                      const [, , dd] = dKey.split('-');
-                      const dayFiles = [...byMonth[mKey][dKey]].sort((fa, fb) => {
-                        const dtA = (fa.date || '') + (fa.time || '');
-                        const dtB = (fb.date || '') + (fb.time || '');
-                        return dtB.localeCompare(dtA);
-                      });
-                      return renderCategoryGroup(
-                        isToday ? `${t.sidebar.today}(${parseInt(mm)}/${parseInt(dd)})` : `${parseInt(mm)}/${parseInt(dd)}`,
-                        '',
-                        dayFiles,
-                        'date:' + dKey,
-                        isToday ? 'TODAY' : null,
-                        isToday
-                      );
-                    })}
-                </div>
+          elements.push(
+            <div className="category-group" data-group-key={'month:' + mKey} key={'month:' + mKey}>
+              <button className={`category-header ${mOpen ? 'open' : ''}`} onClick={() => setCategoryOpen('month:' + mKey, !mOpen)}>
+                <span className="category-icon">{isThisMonth ? '🗓' : '📅'}</span>
+                <span className="category-name">{isThisMonth ? `${parseInt(mm)}${t.sidebar.thisMonth}` : `${my}.${mm}`}</span>
+                {isThisMonth && <span className="today-badge">THIS MONTH</span>}
+                <span className="category-count">{monthEntry.totalCount}</span>
+                <span className="category-arrow">▶</span>
+              </button>
+              <div className={`category-files ${mOpen ? 'open' : ''}`}>
+                {mOpen && Object.keys(monthEntry.days)
+                  .sort((a, b) => (sortMode === 'date' && sortDirection !== 'desc') ? a.localeCompare(b) : b.localeCompare(a))
+                  .map(dKey => {
+                    const isToday = dKey === today;
+                    const [, , dd] = dKey.split('-');
+                    const dayFiles = [...monthEntry.days[dKey]].sort((fa, fb) => {
+                      const dtA = (fa.date || '') + (fa.time || '');
+                      const dtB = (fb.date || '') + (fb.time || '');
+                      return dtB.localeCompare(dtA);
+                    });
+                    return renderCategoryGroup(
+                      isToday ? `${t.sidebar.today}(${parseInt(mm)}/${parseInt(dd)})` : `${parseInt(mm)}/${parseInt(dd)}`,
+                      '',
+                      dayFiles,
+                      'date:' + dKey,
+                      isToday ? 'TODAY' : null,
+                      isToday
+                    );
+                  })}
               </div>
-            );
-          });
+            </div>
+          );
+        });
       }
     }
 

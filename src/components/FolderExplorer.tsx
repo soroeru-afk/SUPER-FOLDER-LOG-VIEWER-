@@ -8,8 +8,20 @@ import {
   loadFolderVisualSettings, 
   saveFolderVisualSettings, 
   getFolderCoverData, 
+  getActiveColorConfig,
+  withUpdatedActiveColor,
   FolderVisualSettings, 
+  FolderCoverStyle,
+  FolderColorTone,
+  FolderTextureType,
+  FolderTextureMixMode,
+  GradientDirection,
+  FOLDER_COLOR_TONE_PALETTES,
+  TACTILE_MATERIALS,
+  TactileMaterialKey,
   FolderCoverPosition,
+  computeSubCategoryCoverMap,
+  resolveCategoryAnchorColor,
   getCategoryTheme, 
   shuffleFolderCover, 
   setFolderCoverPosition,
@@ -125,19 +137,39 @@ export const FolderExplorer: React.FC = () => {
   const [isDraggingModalFile, setIsDraggingModalFile] = useState(false);
   const [draggingCardPath, setDraggingCardPath] = useState<string | null>(null);
 
-  // サブディレクトリ群の表示形式（card / list）を記憶
-  const [subDirsLayoutMode, setSubDirsLayoutMode] = useState<'card' | 'list'>(() => {
+  // サブディレクトリ群の表示形式（card / mini / list）を記憶
+  const [subDirsLayoutMode, setSubDirsLayoutMode] = useState<'card' | 'mini' | 'list'>(() => {
     try {
-      return (localStorage.getItem('sf_subdirs_layout') as 'card' | 'list') || 'list';
+      const saved = localStorage.getItem('sf_subdirs_layout');
+      if (saved === 'card' || saved === 'mini' || saved === 'list') return saved;
+      return 'list';
     } catch {
       return 'list';
     }
   });
 
-  const handleSetSubDirsLayoutMode = (mode: 'card' | 'list') => {
+  const handleSetSubDirsLayoutMode = (mode: 'card' | 'mini' | 'list') => {
     setSubDirsLayoutMode(mode);
     try {
       localStorage.setItem('sf_subdirs_layout', mode);
+    } catch {}
+  };
+
+  // サブディレクトリ リスト表示の列数（1列 / 2列 / 3列）を記憶
+  const [subDirsListCols, setSubDirsListCols] = useState<1 | 2 | 3>(() => {
+    try {
+      const saved = Number(localStorage.getItem('sf_subdirs_list_cols'));
+      if (saved === 1 || saved === 2 || saved === 3) return saved;
+      return 1;
+    } catch {
+      return 1;
+    }
+  });
+
+  const handleSetSubDirsListCols = (cols: 1 | 2 | 3) => {
+    setSubDirsListCols(cols);
+    try {
+      localStorage.setItem('sf_subdirs_list_cols', String(cols));
     } catch {}
   };
 
@@ -401,21 +433,65 @@ export const FolderExplorer: React.FC = () => {
     }
   };
 
-  // 全カテゴリー（フォルダー）配下のファイル総数を算出するマップ（自身および配下サブフォルダ含む）
-  const categoryFileCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    allCategories.forEach(cat => {
-      const subPrefix = cat.name + '/';
-      const total = allFiles.filter(f => f.category === cat.name || (f.category && f.category.startsWith(subPrefix))).length;
-      counts.set(cat.name, total);
-    });
-    return counts;
-  }, [allCategories, allFiles]);
+  // 全フォルダーの直接ファイル・配下総数・子フォルダー数を1パスでO(F+C)集計（多重ループ排除）
+  const folderStatsIndex = useMemo(() => {
+    const rawRecursiveCount = new Map<string, number>();
+    const visibleRecursiveCount = new Map<string, number>();
+    const visibleDirectMap = new Map<string, FileObj[]>();
+    const directChildFolderCounts = new Map<string, number>();
 
-  // 本文ダイジェスト（プレビュー）の生成用ヘルパー
+    const incrementAncestors = (map: Map<string, number>, catPath: string) => {
+      let pos = 0;
+      while (true) {
+        const nextSlash = catPath.indexOf('/', pos);
+        const key = nextSlash === -1 ? catPath : catPath.slice(0, nextSlash);
+        map.set(key, (map.get(key) || 0) + 1);
+        if (nextSlash === -1) break;
+        pos = nextSlash + 1;
+      }
+    };
+
+    for (let i = 0; i < allFiles.length; i++) {
+      const f = allFiles[i];
+      const cat = f.category || '';
+      if (cat) {
+        incrementAncestors(rawRecursiveCount, cat);
+      }
+      if (!showImageFiles && isImageFilename(f.filename)) continue;
+      let directList = visibleDirectMap.get(cat);
+      if (!directList) {
+        directList = [];
+        visibleDirectMap.set(cat, directList);
+      }
+      directList.push(f);
+      if (cat) {
+        incrementAncestors(visibleRecursiveCount, cat);
+      }
+    }
+
+    for (let i = 0; i < allCategories.length; i++) {
+      const name = allCategories[i].name;
+      const lastSlash = name.lastIndexOf('/');
+      const parent = lastSlash >= 0 ? name.slice(0, lastSlash) : '';
+      directChildFolderCounts.set(parent, (directChildFolderCounts.get(parent) || 0) + 1);
+    }
+
+    return {
+      rawRecursiveCount,
+      visibleRecursiveCount,
+      visibleDirectMap,
+      directChildFolderCounts
+    };
+  }, [allFiles, allCategories, showImageFiles]);
+
+  // 全カテゴリー（フォルダー）配下のファイル総数を算出するマップ（自身および配下サブフォルダ含む）
+  const categoryFileCounts = folderStatsIndex.rawRecursiveCount;
+
+  // 本文ダイジェスト（プレビュー）の生成用ヘルパー（長文全体を正規表現にかけず先頭だけ切り出して高速化）
   const getDigestSnippet = (content: string, maxLen = 130) => {
     if (!content) return '';
-    const clean = content
+    const sample = content.length > maxLen * 3 + 120 ? content.slice(0, maxLen * 3 + 120) : content;
+    const clean = sample
       .replace(/<[^>]*>/g, '')
       .replace(/#{1,6}\s+/g, '')
       .replace(/\*\*|__/g, '')
@@ -424,7 +500,7 @@ export const FolderExplorer: React.FC = () => {
       .replace(/[-*+]\s+/g, '')
       .replace(/\r?\n+/g, ' ')
       .trim();
-    return clean.slice(0, maxLen) + (clean.length > maxLen ? '...' : '');
+    return clean.slice(0, maxLen) + (clean.length > maxLen || content.length > sample.length ? '...' : '');
   };
 
   // 検索キーワードマッチ箇所のハイライトスニペット生成
@@ -471,25 +547,14 @@ export const FolderExplorer: React.FC = () => {
       }
     });
 
-    // 各サブフォルダの配下にあるファイル総数、子フォルダー数を計算
+    // インデックスからO(1)で配下ファイル総数・子フォルダー数を取得
     const subsWithCount = directSubs.map(sub => {
-      const subPrefix = sub.name + '/';
-      let allFilesInSub = allFiles.filter(f => f.category === sub.name || (f.category && f.category.startsWith(subPrefix)));
-      if (!showImageFiles) {
-        allFilesInSub = allFilesInSub.filter(f => !isImageFilename(f.filename));
-      }
       const shortName = sub.name.split('/').pop() || sub.name;
-      
-      // 子フォルダー数
-      const directChildFolders = allCategories.filter(c => 
-        c.name.startsWith(subPrefix) && c.name.split('/').length === (sub.name.split('/').length + 1)
-      );
-
       return {
         ...sub,
         shortName,
-        totalCount: allFilesInSub.length,
-        childFolderCount: directChildFolders.length
+        totalCount: folderStatsIndex.visibleRecursiveCount.get(sub.name) || 0,
+        childFolderCount: folderStatsIndex.directChildFolderCounts.get(sub.name) || 0
       };
     });
 
@@ -578,22 +643,96 @@ export const FolderExplorer: React.FC = () => {
         displayShortName: folderDisplayNames.get(sub.name) || formatSubcategoryDisplayName(sub.shortName, seq)
       };
     });
-  }, [allCategories, allFiles, explorerCategory, sortMode, sortDirection, customFolderOrders, folderDisplayNames, showImageFiles]);
+  }, [allCategories, folderStatsIndex, explorerCategory, sortMode, sortDirection, customFolderOrders, folderDisplayNames]);
 
   const shouldPinSubDirs = subDirsCustomHeight !== null || isSubDirsCollapsed || subCategories.length === 0;
 
+  // 親カテゴリーの基準色（グラデーション選択時の派生サブグラデーション用）
+  const parentAnchorHex = useMemo(() => {
+    if (!visualSettings.enabled || !explorerCategory) return undefined;
+    return resolveCategoryAnchorColor(explorerCategory, (parentPath) => {
+      const prefix = parentPath ? parentPath + '/' : '';
+      const list = allCategories.filter(c => {
+        if (!parentPath) return !c.name.includes('/');
+        return c.name.startsWith(prefix) && !c.name.slice(prefix.length).includes('/');
+      });
+      const orderList = parentPath
+        ? (customFolderOrders[parentPath] || [])
+        : (sortMode === 'custom' ? (customFolderOrders['__root__'] || []) : []);
+      if (orderList.length > 0) {
+        list.sort((a, b) => {
+          const ia = orderList.indexOf(a.name);
+          const ib = orderList.indexOf(b.name);
+          const pa = ia >= 0 ? ia : 999999;
+          const pb = ib >= 0 ? ib : 999999;
+          if (pa !== pb) return pa - pb;
+          return a.name.localeCompare(b.name, 'ja', { numeric: true });
+        });
+      } else if (!parentPath && sortMode === 'name') {
+        list.sort((a, b) => sortDirection === 'asc'
+          ? a.name.localeCompare(b.name, 'ja', { numeric: true })
+          : b.name.localeCompare(a.name, 'ja', { numeric: true }));
+      }
+      return list.map(c => c.name);
+    }, visualSettings);
+  }, [visualSettings, explorerCategory, allCategories, customFolderOrders, sortMode, sortDirection]);
+
+  // 互い違い・隣り合わせ被りを防いだサブディレクトリのカバー一括計算
+  const subCategoryCoverMap = useMemo(() => {
+    return computeSubCategoryCoverMap(subCategories, visualSettings, parentAnchorHex);
+  }, [subCategories, visualSettings, parentAnchorHex]);
+
+  // テクスチャー写真（モノクロ化含む）とカラーフィルターを分離合成する共通レイヤー描画
+  const renderCoverMediaLayers = (
+    bgUrl: string,
+    fallbackUrl: string,
+    bgPos: string,
+    desaturate?: boolean,
+    tintColor?: string,
+    blendMode?: 'multiply' | 'overlay' | 'normal',
+    isCustomOverride?: boolean
+  ) => (
+    <>
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          backgroundImage: (fallbackUrl && bgUrl !== fallbackUrl)
+            ? `url("${bgUrl}"), url("${fallbackUrl}")`
+            : `url("${bgUrl}")`,
+          backgroundSize: 'cover',
+          backgroundRepeat: 'no-repeat',
+          backgroundPosition: bgPos || 'center center',
+          filter: (!isCustomOverride && desaturate) ? 'grayscale(1) contrast(1.12)' : undefined,
+          pointerEvents: 'none'
+        }}
+      />
+      {!isCustomOverride && tintColor && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            backgroundColor: tintColor,
+            mixBlendMode: blendMode || 'multiply',
+            pointerEvents: 'none'
+          }}
+        />
+      )}
+    </>
+  );
+
   // 高精細フォト設定時に、表示されるフォルダーカバー画像を先行メモリプリロード
-  // これにより画面を開いた瞬間に下地色を挟むことなく0msでパッと一発表示
+  // 既に算出済みの subCategoryCoverMap から URL を再利用し二重計算を回避
   useEffect(() => {
     if (visualSettings.enabled && visualSettings.style === 'photo') {
-      const urls = subCategories
-        .map(cat => getFolderCoverData(cat.shortName, cat.name, visualSettings)?.backgroundUrl)
+      const urls = Object.values(subCategoryCoverMap)
+        .map(c => c?.backgroundUrl)
         .filter(Boolean) as string[];
       if (urls.length > 0) {
         preloadCoverImages(urls);
       }
     }
-  }, [subCategories, visualSettings]);
+  }, [subCategoryCoverMap, visualSettings.enabled, visualSettings.style]);
 
   // サブフォルダーの複数選択＆一括操作ステート
   const [selectedFolderPaths, setSelectedFolderPaths] = useState<Set<string>>(new Set());
@@ -660,52 +799,61 @@ export const FolderExplorer: React.FC = () => {
     setSelectedFolderPaths(new Set());
   };
 
-  // ファイルリストソートヘルパー
+  // ファイルリストソートヘルパー（customFileOrders を Map 化して比較コスト O(1) に短縮）
   const sortFileList = (files: FileObj[], catKeyForCustom?: string) => {
-    return [...files].sort((a, b) => {
-      if (sortMode === 'custom') {
-        const catKey = catKeyForCustom || a.category || '__root__';
-        const list = customFileOrders[catKey] || [];
-        const idxA = list.indexOf(a.filename);
-        const idxB = list.indexOf(b.filename);
-        const posA = idxA >= 0 ? idxA : 999999;
-        const posB = idxB >= 0 ? idxB : 999999;
+    let customOrderMap: Map<string, number> | null = null;
+    const customOrderMapsByCat = new Map<string, Map<string, number>>();
+    if (sortMode === 'custom') {
+      const getOrderMap = (key: string) => {
+        let m = customOrderMapsByCat.get(key);
+        if (!m) {
+          m = new Map<string, number>();
+          const arr = customFileOrders[key] || [];
+          for (let i = 0; i < arr.length; i++) m.set(arr[i], i);
+          customOrderMapsByCat.set(key, m);
+        }
+        return m;
+      };
+      if (catKeyForCustom) {
+        customOrderMap = getOrderMap(catKeyForCustom);
+      }
+      return [...files].sort((a, b) => {
+        const mapA = customOrderMap || getOrderMap(a.category || '__root__');
+        const mapB = customOrderMap || getOrderMap(b.category || '__root__');
+        const posA = mapA.get(a.filename) ?? 999999;
+        const posB = mapB.get(b.filename) ?? 999999;
         if (posA !== posB) return posA - posB;
         const dA = (a.date || '') + (a.time || '');
         const dB = (b.date || '') + (b.time || '');
         return dB.localeCompare(dA);
-      } else if (sortMode === 'date') {
+      });
+    }
+
+    return [...files].sort((a, b) => {
+      if (sortMode === 'date') {
         const dA = (a.date || '') + (a.time || '');
         const dB = (b.date || '') + (b.time || '');
         if (dA !== dB) {
           return sortDirection === 'desc' ? dB.localeCompare(dA) : dA.localeCompare(dB);
         }
         return sortDirection === 'desc' ? b.filename.localeCompare(a.filename) : a.filename.localeCompare(b.filename);
-      } else {
-        return sortDirection === 'asc'
-          ? (a.title || a.filename).localeCompare(b.title || b.filename, 'ja')
-          : (b.title || b.filename).localeCompare(a.title || a.filename, 'ja');
       }
+      return sortDirection === 'asc'
+        ? (a.title || a.filename).localeCompare(b.title || b.filename, 'ja')
+        : (b.title || b.filename).localeCompare(a.title || a.filename, 'ja');
     });
   };
 
-  // 3. 現在のフォルダの直下にあるファイル群（非検索時）
+  // 3. 現在のフォルダの直下にあるファイル群（非検索時・インデックスからO(1)取得）
   const filesInCurrentFolder = useMemo(() => {
-    let files: FileObj[] = [];
-    if (!explorerCategory) {
-      files = allFiles.filter(f => !f.category);
-    } else {
-      files = allFiles.filter(f => f.category === explorerCategory);
-    }
-    if (!showImageFiles) {
-      files = files.filter(f => !isImageFilename(f.filename));
-    }
+    const files = folderStatsIndex.visibleDirectMap.get(explorerCategory || '') || [];
     return sortFileList(files, explorerCategory || '__root__');
-  }, [allFiles, explorerCategory, sortMode, sortDirection, customFileOrders, showImageFiles]);
+  }, [folderStatsIndex, explorerCategory, sortMode, sortDirection, customFileOrders]);
 
   // 検索時の一致するサブカテゴリー
   const matchingSubCategories = useMemo(() => {
     if (searchQueries.length === 0) return [];
+    const lowerQueries = searchQueries.map(q => q.toLowerCase());
     return allCategories.filter(cat => {
       if (searchScope === 'current' && explorerCategory) {
         const prefix = explorerCategory + '/';
@@ -715,59 +863,60 @@ export const FolderExplorer: React.FC = () => {
         const prefix = explorerCategory + '/';
         if (!cat.name.startsWith(prefix)) return false;
       }
-      return searchQueries.some(q => cat.name.toLowerCase().includes(q.toLowerCase()));
+      const lowerName = cat.name.toLowerCase();
+      return lowerQueries.some(lq => lowerName.includes(lq));
     }).map(cat => {
-      const subPrefix = cat.name + '/';
-      let allFilesInSub = allFiles.filter(f => f.category === cat.name || (f.category && f.category.startsWith(subPrefix)));
-      if (!showImageFiles) {
-        allFilesInSub = allFilesInSub.filter(f => !isImageFilename(f.filename));
-      }
       const shortName = cat.name.split('/').pop() || cat.name;
-      const directChildFolders = allCategories.filter(c => 
-        c.name.startsWith(subPrefix) && c.name.split('/').length === (cat.name.split('/').length + 1)
-      );
       return {
         ...cat,
         shortName,
-        totalCount: allFilesInSub.length,
-        childFolderCount: directChildFolders.length
+        totalCount: folderStatsIndex.visibleRecursiveCount.get(cat.name) || 0,
+        childFolderCount: folderStatsIndex.directChildFolderCounts.get(cat.name) || 0
       };
     });
-  }, [allCategories, allFiles, searchQueries, searchScope, explorerCategory, showImageFiles]);
+  }, [allCategories, folderStatsIndex, searchQueries, searchScope, explorerCategory]);
 
-  // 検索ヒットファイル一覧
+  // 検索ヒットファイル一覧（巨大文字列の連結を廃止し短絡評価で高速検索）
   const matchingFiles = useMemo(() => {
     if (searchQueries.length === 0) return [];
-    
+    const lowerQueries = searchQueries.map(q => q.toLowerCase());
+
     let scopePool: FileObj[] = [];
     if (searchScope === 'all') {
-      scopePool = allFiles;
+      scopePool = showImageFiles ? allFiles : allFiles.filter(f => !isImageFilename(f.filename));
     } else if (searchScope === 'current') {
-      scopePool = !explorerCategory ? allFiles.filter(f => !f.category) : allFiles.filter(f => f.category === explorerCategory);
+      scopePool = folderStatsIndex.visibleDirectMap.get(explorerCategory || '') || [];
     } else {
-      // recursive
-      scopePool = !explorerCategory 
-        ? allFiles 
-        : allFiles.filter(f => f.category === explorerCategory || (f.category && f.category.startsWith(explorerCategory + '/')));
-    }
-
-    if (!showImageFiles) {
-      scopePool = scopePool.filter(f => !isImageFilename(f.filename));
+      if (!explorerCategory) {
+        scopePool = showImageFiles ? allFiles : allFiles.filter(f => !isImageFilename(f.filename));
+      } else {
+        const prefix = explorerCategory + '/';
+        scopePool = allFiles.filter(f =>
+          (showImageFiles || !isImageFilename(f.filename)) &&
+          (f.category === explorerCategory || (f.category && f.category.startsWith(prefix)))
+        );
+      }
     }
 
     const filtered = scopePool.filter(f => {
-      const target = (
-        (f.title || '') + ' ' + 
-        (f.filename || '') + ' ' + 
-        (f.category || '') + ' ' + 
-        (f.date || '') + ' ' + 
-        (f.content || '')
-      ).toLowerCase();
-      return searchQueries.every(q => target.includes(q.toLowerCase()));
+      const tLower = f.title ? f.title.toLowerCase() : '';
+      const fnLower = f.filename.toLowerCase();
+      const catLower = f.category ? f.category.toLowerCase() : '';
+      const dateStr = f.date || '';
+      let contentLower: string | null = null;
+      return lowerQueries.every(lq => {
+        if (tLower.includes(lq) || fnLower.includes(lq) || catLower.includes(lq) || dateStr.includes(lq)) {
+          return true;
+        }
+        if (contentLower === null) {
+          contentLower = f.content ? f.content.toLowerCase() : '';
+        }
+        return contentLower.includes(lq);
+      });
     });
 
     return sortFileList(filtered);
-  }, [allFiles, explorerCategory, searchScope, searchQueries, sortMode, sortDirection, customFileOrders, showImageFiles]);
+  }, [allFiles, folderStatsIndex, explorerCategory, searchScope, searchQueries, sortMode, sortDirection, customFileOrders, showImageFiles]);
 
   // 検索結果をカテゴリー別にグループ化
   const matchingFilesByCategory = useMemo(() => {
@@ -802,41 +951,33 @@ export const FolderExplorer: React.FC = () => {
     return groups;
   }, [matchingFiles, searchQueries, explorerCategory, lang]);
 
-  // サブカテゴリー別のファイル展開（非検索時のグループモード用）
+  // サブカテゴリー別のファイル展開（グループ表示モードON＆非検索時のみ計算）
   const subCategoryFileGroups = useMemo(() => {
+    if (groupMode !== 'by-category' || searchQueries.length > 0) return [];
     const groups: { category: string; label: string; shortName: string; files: FileObj[]; totalCount: number }[] = [];
     const currentPrefix = explorerCategory ? explorerCategory + '/' : '';
     
-    const matchingCats = allCategories.filter(cat => {
-      if (explorerCategory) {
-        return cat.name.startsWith(currentPrefix);
-      } else {
-        return true;
-      }
-    });
+    const matchingCats = explorerCategory
+      ? allCategories.filter(cat => cat.name.startsWith(currentPrefix))
+      : allCategories;
 
     matchingCats.forEach(cat => {
-      let catFiles = allFiles.filter(f => f.category === cat.name);
-      const subPrefix = cat.name + '/';
-      let recursiveFiles = allFiles.filter(f => f.category === cat.name || (f.category && f.category.startsWith(subPrefix)));
-      if (!showImageFiles) {
-        catFiles = catFiles.filter(f => !isImageFilename(f.filename));
-        recursiveFiles = recursiveFiles.filter(f => !isImageFilename(f.filename));
-      }
-      if (recursiveFiles.length > 0) {
+      const totalCount = folderStatsIndex.visibleRecursiveCount.get(cat.name) || 0;
+      if (totalCount > 0) {
+        const catFiles = folderStatsIndex.visibleDirectMap.get(cat.name) || [];
         const displayPath = formatFolderDisplayPath(cat.name, folderDisplayNames);
         groups.push({
           category: cat.name,
           label: displayPath.replace(/\//g, ' > '),
           shortName: folderDisplayNames.get(cat.name) || (cat.name.split('/').pop() || cat.name),
           files: sortFileList(catFiles, cat.name),
-          totalCount: recursiveFiles.length
+          totalCount
         });
       }
     });
 
     return groups;
-  }, [allCategories, allFiles, explorerCategory, sortMode, sortDirection, customFileOrders, folderDisplayNames, showImageFiles]);
+  }, [groupMode, searchQueries.length, allCategories, folderStatsIndex, explorerCategory, sortMode, sortDirection, customFileOrders, folderDisplayNames]);
 
   // 画面に表示するアクティブなファイル群（一括選択・並び替え用）
   const activeDisplayedFiles = useMemo(() => {
@@ -1995,23 +2136,6 @@ export const FolderExplorer: React.FC = () => {
             {/* 現在開いているフォルダーの名前変更ボタン */}
             {explorerCategory && (
               <>
-                {!explorerCategory.includes('/') && (
-                  <button 
-                    className="explorer-btn" 
-                    onClick={() => {
-                      const found = physicalFolders.find(p => p.name === explorerCategory);
-                      handleTogglePrefix00(explorerCategory, found?.handle);
-                    }} 
-                    title={
-                      explorerCategory.split('/').pop()?.startsWith('00_')
-                        ? (lang === 'en' ? 'Remove "00_" prefix' : '先頭の「00_」を外す')
-                        : (lang === 'en' ? 'Add "00_" prefix to folder name' : 'フォルダー名の先頭に「00_」を付与')
-                    }
-                    style={{ fontFamily: 'var(--font-mono, monospace)' }}
-                  >
-                    {explorerCategory.split('/').pop()?.startsWith('00_') ? '↩ 00_解除' : '＋ 00_付与'}
-                  </button>
-                )}
                 <button 
                   className="explorer-btn" 
                   onClick={() => {
@@ -2263,8 +2387,322 @@ export const FolderExplorer: React.FC = () => {
               <ImageIcon size={13} />
               <span>{visualSettings.enabled ? 'カバー ON' : 'カバー'}</span>
             </button>
+
+            {/* カバーON時は下の専用コントロールバー（.explorer-cover-dock）に表示 */}
           </div>
         </div>
+
+        {/* 02b. カバーON時の専用コントロールバー（固定スロット配置によりスタイル切替で全体がズレない） */}
+        {visualSettings.enabled && (() => {
+          const activeColor = getActiveColorConfig(visualSettings);
+          const activeTone: FolderColorTone = activeColor.colorTone;
+          const isPaletteTone =
+            activeTone === 'dark-earth' ||
+            activeTone === 'smoky-pastel' ||
+            activeTone === 'monochrome' ||
+            activeTone === 'slate-navy';
+
+          return (
+            <div className="explorer-cover-dock">
+              {/* スロット1: スタイル（常に左端固定・幅116px） */}
+              <div className="explorer-cover-dock-group">
+                <select
+                  className="explorer-sort-btn"
+                  value={visualSettings.style}
+                  onChange={(e) => {
+                    const nextStyle = e.target.value as FolderCoverStyle;
+                    const next = { ...visualSettings, style: nextStyle };
+                    setVisualSettings(next);
+                    saveFolderVisualSettings(next);
+                  }}
+                  title={lang === 'en' ? 'Cover Artwork Style' : 'カバーのスタイルを切り替え'}
+                  style={{ width: '116px', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  <option value="pattern" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                    {lang === 'en' ? 'Texture' : 'テクスチャー'}
+                  </option>
+                  <option value="solid" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                    {lang === 'en' ? 'Matte Color' : 'マットカラー'}
+                  </option>
+                  <option value="illustration" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                    {lang === 'en' ? 'Illustration' : 'イラスト'}
+                  </option>
+                  <option value="photo" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                    {lang === 'en' ? 'HD Photo' : 'フォト'}
+                  </option>
+                </select>
+              </div>
+
+              {(visualSettings.style === 'pattern' || visualSettings.style === 'solid') ? (
+                <>
+                  <span className="explorer-cover-dock-sep" aria-hidden="true" />
+
+                  {/* スロット2: カラー方式（幅184px）＋ 固定幅58pxカラー見本/ピッカー枠 */}
+                  <div className="explorer-cover-dock-group">
+                    <select
+                      className="explorer-sort-btn"
+                      value={activeTone}
+                      onChange={(e) => {
+                        const next = withUpdatedActiveColor(visualSettings, { colorTone: e.target.value as FolderColorTone });
+                        setVisualSettings(next);
+                        saveFolderVisualSettings(next);
+                      }}
+                      title={lang === 'en' ? 'Color Tone / Gradient Mode' : 'カラー方式・グラデーションを切り替え'}
+                      style={{ width: '184px', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      {visualSettings.style === 'pattern' && (
+                        <option value="natural" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                          {lang === 'en' ? 'Natural Color (As-Is)' : '自然カラー（そのまま）'}
+                        </option>
+                      )}
+                      <option value="gradient-mono" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                        {lang === 'en' ? 'Gradient (Tints → Shades)' : '段階グラデーション（濃淡）'}
+                      </option>
+                      <option value="gradient-dual" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                        {lang === 'en' ? 'Gradient (2-Color A → B)' : '段階グラデーション（2色）'}
+                      </option>
+                      {(Object.keys(FOLDER_COLOR_TONE_PALETTES) as Array<keyof typeof FOLDER_COLOR_TONE_PALETTES>).map(toneKey => (
+                        <option
+                          key={toneKey}
+                          value={toneKey}
+                          style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}
+                        >
+                          {lang === 'en' ? FOLDER_COLOR_TONE_PALETTES[toneKey].labelEn : FOLDER_COLOR_TONE_PALETTES[toneKey].labelJa}
+                        </option>
+                      ))}
+                      <option value="raw" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                        {lang === 'en' ? 'Raw Monochrome' : '白黒・着色なし'}
+                      </option>
+                      <option value="custom" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                        {lang === 'en' ? 'Custom Single Color' : 'カスタム単色'}
+                      </option>
+                    </select>
+
+                    {/* 90px固定幅のカラースロット（どのモードでも左右の部品がズレない） */}
+                    <div className="explorer-cover-color-slot">
+                      {activeTone === 'gradient-mono' && (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', width: '90px' }}>
+                          <input
+                            type="color"
+                            className="explorer-cover-color-input"
+                            style={{ flex: 1 }}
+                            value={activeColor.gradientBaseColor}
+                            onChange={(e) => {
+                              const next = withUpdatedActiveColor(visualSettings, { gradientBaseColor: e.target.value });
+                              setVisualSettings(next);
+                              saveFolderVisualSettings(next);
+                            }}
+                            title={lang === 'en' ? 'Base color for Tints→Shades gradient' : '段階グラデーションの基準色'}
+                          />
+                          <button
+                            type="button"
+                            className="explorer-sort-btn"
+                            onClick={() => {
+                              const nextDir: GradientDirection = activeColor.gradientDirection === 'dark-to-light' ? 'light-to-dark' : 'dark-to-light';
+                              const next = withUpdatedActiveColor(visualSettings, { gradientDirection: nextDir });
+                              setVisualSettings(next);
+                              saveFolderVisualSettings(next);
+                            }}
+                            title={activeColor.gradientDirection === 'dark-to-light'
+                              ? (lang === 'en' ? 'Direction: Dark → Light (Click to flip)' : 'グラデーション向き: 暗→明（クリックで上下入替）')
+                              : (lang === 'en' ? 'Direction: Light → Dark (Click to flip)' : 'グラデーション向き: 明→暗（クリックで上下入替）')}
+                            style={{ width: '28px', padding: 0, fontWeight: 700, flexShrink: 0 }}
+                          >
+                            {activeColor.gradientDirection === 'dark-to-light' ? '↑' : '↓'}
+                          </button>
+                        </div>
+                      )}
+
+                      {activeTone === 'gradient-dual' && (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', width: '90px', justifyContent: 'space-between' }}>
+                          <input
+                            type="color"
+                            className="explorer-cover-color-input"
+                            style={{ width: '22px', flexShrink: 0 }}
+                            value={activeColor.gradientStartColor}
+                            onChange={(e) => {
+                              const next = withUpdatedActiveColor(visualSettings, { gradientStartColor: e.target.value });
+                              setVisualSettings(next);
+                              saveFolderVisualSettings(next);
+                            }}
+                            title={lang === 'en' ? 'Gradient Start Color (Top)' : 'グラデーション開始色（上・先頭）'}
+                          />
+                          <span style={{ fontSize: '10px', opacity: 0.65, lineHeight: 1 }}>→</span>
+                          <input
+                            type="color"
+                            className="explorer-cover-color-input"
+                            style={{ width: '22px', flexShrink: 0 }}
+                            value={activeColor.gradientEndColor}
+                            onChange={(e) => {
+                              const next = withUpdatedActiveColor(visualSettings, { gradientEndColor: e.target.value });
+                              setVisualSettings(next);
+                              saveFolderVisualSettings(next);
+                            }}
+                            title={lang === 'en' ? 'Gradient End Color (Bottom)' : 'グラデーション終了色（下・末尾）'}
+                          />
+                          <button
+                            type="button"
+                            className="explorer-sort-btn"
+                            onClick={() => {
+                              const next = withUpdatedActiveColor(visualSettings, {
+                                gradientStartColor: activeColor.gradientEndColor,
+                                gradientEndColor: activeColor.gradientStartColor
+                              });
+                              setVisualSettings(next);
+                              saveFolderVisualSettings(next);
+                            }}
+                            title={lang === 'en' ? 'Swap Start ↔ End colors (top/bottom flip)' : '開始色と終了色（上下）をワンクリックで入替'}
+                            style={{ width: '28px', padding: 0, fontWeight: 700, flexShrink: 0 }}
+                          >
+                            ⇅
+                          </button>
+                        </div>
+                      )}
+
+                      {activeTone === 'custom' && (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-start', width: '90px' }}>
+                          <input
+                            type="color"
+                            className="explorer-cover-color-input"
+                            style={{ width: '90px' }}
+                            value={activeColor.customTintColor}
+                            onChange={(e) => {
+                              const next = withUpdatedActiveColor(visualSettings, { customTintColor: e.target.value });
+                              setVisualSettings(next);
+                              saveFolderVisualSettings(next);
+                            }}
+                            title={lang === 'en' ? 'Pick custom tint color' : '適用する単色を選択'}
+                          />
+                        </div>
+                      )}
+
+                      {isPaletteTone && (
+                        <div
+                          className="explorer-cover-palette-preview"
+                          title={lang === 'en' ? FOLDER_COLOR_TONE_PALETTES[activeTone].labelEn : FOLDER_COLOR_TONE_PALETTES[activeTone].labelJa}
+                        >
+                          {FOLDER_COLOR_TONE_PALETTES[activeTone].colors.slice(0, 4).map((entry, i) => (
+                            <span key={i} className="explorer-cover-palette-chip" style={{ backgroundColor: entry.base }} />
+                          ))}
+                        </div>
+                      )}
+
+                      {activeTone === 'raw' && (
+                        <div
+                          className="explorer-cover-palette-preview"
+                          title={lang === 'en' ? 'Raw Monochrome' : '白黒・着色なし'}
+                        >
+                          {['#D4D4D4', '#949494', '#525252', '#222222'].map((hex, i) => (
+                            <span key={i} className="explorer-cover-palette-chip" style={{ backgroundColor: hex }} />
+                          ))}
+                        </div>
+                      )}
+
+                      {activeTone === 'natural' && (
+                        <div
+                          className="explorer-cover-palette-preview"
+                          style={{ alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 700, opacity: 0.72 }}
+                          title={lang === 'en' ? 'Natural photo colors' : '素材写真そのままの色'}
+                        >
+                          {lang === 'en' ? 'RAW' : '原色'}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* スロット3: 素材ジャンル＆配置（テクスチャー時のみ・すべて高さ26px統一） */}
+                  {visualSettings.style === 'pattern' && (
+                    <>
+                      <span className="explorer-cover-dock-sep" aria-hidden="true" />
+                      <div className="explorer-cover-dock-group">
+                        <select
+                          className="explorer-sort-btn"
+                          value={visualSettings.textureType || 'auto'}
+                          onChange={(e) => {
+                            const next = { ...visualSettings, textureType: e.target.value as FolderTextureType };
+                            setVisualSettings(next);
+                            saveFolderVisualSettings(next);
+                          }}
+                          title={lang === 'en' ? 'Texture Material / Pattern' : 'テクスチャー素材・ジャンルを選択'}
+                          style={{ width: '164px', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          <option value="auto" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                            {lang === 'en' ? 'Material: All 18 Mix' : '素材: 全18種ランダム'}
+                          </option>
+                          {(Object.keys(TACTILE_MATERIALS) as TactileMaterialKey[]).map(matKey => (
+                            <option
+                              key={matKey}
+                              value={matKey}
+                              style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}
+                            >
+                              {lang === 'en' ? TACTILE_MATERIALS[matKey].labelEn : TACTILE_MATERIALS[matKey].labelJa}
+                            </option>
+                          ))}
+                          <option value="hairline" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                            {lang === 'en' ? 'Hairline' : 'ヘアライン'}
+                          </option>
+                          <option value="grid" style={{ background: 'var(--card-bg, #1e293b)', color: 'var(--main-text, #f8fafc)' }}>
+                            {lang === 'en' ? 'Grid' : '方眼グリッド'}
+                          </option>
+                        </select>
+
+                        <button
+                          type="button"
+                          className={`explorer-sort-btn ${visualSettings.textureMixMode === 'single' ? 'active' : ''}`}
+                          onClick={() => {
+                            const nextMode: FolderTextureMixMode = visualSettings.textureMixMode === 'single' ? 'random' : 'single';
+                            const next = { ...visualSettings, textureMixMode: nextMode };
+                            setVisualSettings(next);
+                            saveFolderVisualSettings(next);
+                          }}
+                          title={visualSettings.textureMixMode === 'single'
+                            ? (lang === 'en' ? 'Single fixed texture across all folders (click for random)' : '同一素材固定中（クリックでランダム配置に切替）')
+                            : (lang === 'en' ? 'Random non-repeating distribution (click for single fixed texture)' : 'ランダム分散配置中（クリックで同一素材1種に固定）')}
+                          style={{ width: '74px', padding: 0, fontWeight: 700 }}
+                        >
+                          {visualSettings.textureMixMode === 'single'
+                            ? (lang === 'en' ? 'Fixed' : '単一固定')
+                            : (lang === 'en' ? 'Random' : 'ランダム')}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="explorer-sort-btn"
+                          onClick={() => {
+                            const next = {
+                              ...visualSettings,
+                              shuffleSeed: (visualSettings.shuffleSeed || 0) + 1,
+                              variations: {}
+                            };
+                            setVisualSettings(next);
+                            saveFolderVisualSettings(next);
+                          }}
+                          title={lang === 'en' ? 'Reshuffle texture & color arrangement' : 'テクスチャー・色分けの配置をシャッフル'}
+                          style={{ width: '28px', padding: 0, fontWeight: 700 }}
+                        >
+                          ↻
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="explorer-cover-dock-sep" aria-hidden="true" />
+                  <span className="explorer-cover-dock-note">
+                    {visualSettings.style === 'illustration'
+                      ? (lang === 'en'
+                          ? 'Auto SVG artwork matched to folder names (customize per folder via card buttons)'
+                          : 'カテゴリー名に応じたSVGイラストを自動表示（各カード右上から個別切替可）')
+                      : (lang === 'en'
+                          ? 'Auto HD photos matched to folder names (customize per folder via card buttons)'
+                          : 'カテゴリー名に応じた高精細フォトを自動表示（各カード右上から個別切替可）')}
+                  </span>
+                </>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* 03+04. 枠固定(280px等)時は2ペイン独立スクロール、全表示時は統合スクロール */}
@@ -2307,16 +2745,58 @@ export const FolderExplorer: React.FC = () => {
                     {lang === 'en' ? 'CUSTOM ORDER' : 'カスタム順'}
                   </span>
                 )}
+                {parentAnchorHex && getActiveColorConfig(visualSettings).deriveSubGradient && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      fontSize: '9.5px',
+                      padding: '1px 6px',
+                      border: '1px solid var(--card-border, rgba(120, 120, 120, 0.35))',
+                      fontWeight: 700
+                    }}
+                    title={lang === 'en' ? `Derived gradient anchored on parent color ${parentAnchorHex}` : `親カテゴリーの色 (${parentAnchorHex}) から派生したグラデーションを適用中`}
+                  >
+                    <span style={{ width: '8px', height: '8px', backgroundColor: parentAnchorHex, display: 'inline-block', border: '1px solid rgba(255,255,255,0.4)' }} />
+                    <span>{lang === 'en' ? 'DERIVED' : '派生グラデーション'}</span>
+                  </span>
+                )}
               </div>
 
               {/* 右側: 表示切替(カード/リスト) ＆ 選択モード ＆ 上下幅調整 ＆ 折りたたみトグルボタン */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 {!isSubDirsCollapsed && (
                   <>
+                    {subDirsLayoutMode === 'list' && (
+                      <div
+                        className="explorer-layout-group explorer-subdirs-cols-group"
+                        onClick={(e) => e.stopPropagation()}
+                        title={lang === 'en' ? 'List columns (1 / 2 / 3)' : 'リスト列数の切り替え（1列 / 2列 / 3列）'}
+                        style={{ height: '22px' }}
+                      >
+                        {([1, 2, 3] as const).map(cols => (
+                          <button
+                            key={cols}
+                            type="button"
+                            className={`explorer-layout-btn ${subDirsListCols === cols ? 'active' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSetSubDirsListCols(cols);
+                            }}
+                            title={lang === 'en' ? `${cols} column${cols > 1 ? 's' : ''}` : `${cols}列表示`}
+                            style={{ fontSize: '10px', padding: '0 6px' }}
+                          >
+                            <span>{lang === 'en' ? `${cols}C` : `${cols}列`}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     <div
                       className="explorer-layout-group explorer-subdirs-layout-group"
                       onClick={(e) => e.stopPropagation()}
-                      title={lang === 'en' ? 'Switch folder layout (Card / List)' : 'フォルダー表示形式を切り替え（カード / リスト）'}
+                      title={lang === 'en' ? 'Switch folder layout (Card / Mini / List)' : 'フォルダー表示形式を切り替え（カード / ミニ / リスト）'}
                       style={{ height: '22px' }}
                     >
                       <button
@@ -2334,12 +2814,25 @@ export const FolderExplorer: React.FC = () => {
                       </button>
                       <button
                         type="button"
+                        className={`explorer-layout-btn ${subDirsLayoutMode === 'mini' ? 'active' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSetSubDirsLayoutMode('mini');
+                        }}
+                        title={lang === 'en' ? 'Mini compact card view' : 'ミニカード表示（省スペース・多列）'}
+                        style={{ fontSize: '10.5px', padding: '0 7px' }}
+                      >
+                        <span>◧</span>
+                        <span>{lang === 'en' ? 'Mini' : 'ミニ'}</span>
+                      </button>
+                      <button
+                        type="button"
                         className={`explorer-layout-btn ${subDirsLayoutMode === 'list' ? 'active' : ''}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleSetSubDirsLayoutMode('list');
                         }}
-                        title={lang === 'en' ? 'List view (easier drag & drop)' : 'リスト表示（ドラッグ＆ドロップがしやすい縦並び）'}
+                        title={lang === 'en' ? 'List view (1-3 columns)' : 'リスト表示（1〜3列切替対応）'}
                         style={{ fontSize: '10.5px', padding: '0 7px' }}
                       >
                         <span>☰</span>
@@ -2582,10 +3075,10 @@ export const FolderExplorer: React.FC = () => {
                   style={subDirsCustomHeight !== null ? { maxHeight: `${subDirsCustomHeight}px` } : undefined}
                 >
                 {subDirsLayoutMode === 'list' ? (
-                  <div className="explorer-folders-list">
-                    {subCategories.map(cat => {
+                  <div className={`explorer-folders-list cols-${subDirsListCols}`}>
+                    {subCategories.map((cat, catIdx) => {
                       const isCoverOn = visualSettings.enabled;
-                      const coverData = isCoverOn ? getFolderCoverData(cat.shortName, cat.name, visualSettings) : null;
+                      const coverData = isCoverOn ? (subCategoryCoverMap[cat.name] || getFolderCoverData(cat.shortName, cat.name, visualSettings, catIdx)) : null;
                       const isCardDragging = draggingCardPath === cat.name;
                       const isFolderDropTarget = dragOverFolder === cat.name;
                       const isBeingDragged = draggedFolder === cat.name;
@@ -2635,7 +3128,9 @@ export const FolderExplorer: React.FC = () => {
                               e.preventDefault();
                               e.dataTransfer.dropEffect = 'move';
                               const rect = e.currentTarget.getBoundingClientRect();
-                              const pos: 'before' | 'after' = e.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+                              const pos: 'before' | 'after' = subDirsListCols > 1
+                                ? (e.clientX > rect.left + rect.width / 2 ? 'after' : 'before')
+                                : (e.clientY > rect.top + rect.height / 2 ? 'after' : 'before');
                               if (dragOverFolder !== cat.name) setDragOverFolder(cat.name);
                               if (dragOverPosition !== pos) setDragOverPosition(pos);
                             } else if (e.dataTransfer.types.includes('Files')) {
@@ -2648,7 +3143,9 @@ export const FolderExplorer: React.FC = () => {
                             if (draggedFolder && draggedFolder !== cat.name) {
                               e.preventDefault();
                               const rect = e.currentTarget.getBoundingClientRect();
-                              const pos: 'before' | 'after' = e.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+                              const pos: 'before' | 'after' = subDirsListCols > 1
+                                ? (e.clientX > rect.left + rect.width / 2 ? 'after' : 'before')
+                                : (e.clientY > rect.top + rect.height / 2 ? 'after' : 'before');
                               setDragOverFolder(cat.name);
                               setDragOverPosition(pos);
                             } else if (e.dataTransfer.types.includes('Files')) {
@@ -2672,7 +3169,9 @@ export const FolderExplorer: React.FC = () => {
                               e.preventDefault();
                               e.stopPropagation();
                               const rect = e.currentTarget.getBoundingClientRect();
-                              const pos: 'before' | 'after' = e.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+                              const pos: 'before' | 'after' = subDirsListCols > 1
+                                ? (e.clientX > rect.left + rect.width / 2 ? 'after' : 'before')
+                                : (e.clientY > rect.top + rect.height / 2 ? 'after' : 'before');
                               handleFolderDrop(cat.name, pos);
                               return;
                             }
@@ -2747,13 +3246,20 @@ export const FolderExplorer: React.FC = () => {
                               <div
                                 className="folder-list-cover-thumb"
                                 style={{
-                                  backgroundColor: coverData.gradient ? coverData.gradient[0] : '#0f172a',
-                                  backgroundImage: (coverData.fallbackSvgDataUri && coverData.backgroundUrl !== coverData.fallbackSvgDataUri)
-                                    ? `url("${coverData.backgroundUrl}"), url("${coverData.fallbackSvgDataUri}")`
-                                    : `url("${coverData.backgroundUrl}")`,
-                                  backgroundPosition: coverData.backgroundPosition || 'center center'
+                                  isolation: 'isolate',
+                                  backgroundColor: '#18181b'
                                 }}
-                              />
+                              >
+                                {renderCoverMediaLayers(
+                                  coverData.backgroundUrl,
+                                  coverData.fallbackSvgDataUri,
+                                  coverData.backgroundPosition,
+                                  coverData.desaturate,
+                                  coverData.tintColor,
+                                  coverData.blendMode,
+                                  coverData.isCustom
+                                )}
+                              </div>
                             ) : (
                               <div className="folder-list-icon-wrap">
                                 <FolderIcon size={17} />
@@ -2858,13 +3364,317 @@ export const FolderExplorer: React.FC = () => {
                       );
                     })}
                   </div>
+                ) : subDirsLayoutMode === 'mini' ? (
+                  <div className="explorer-folders-grid is-mini">
+                    {subCategories.map((cat, catIdx) => {
+                      const isCoverOn = visualSettings.enabled;
+                      const isCardBg = isCoverOn && visualSettings.layout === 'card-bg';
+                      const isStripCover = isCoverOn && !isCardBg;
+                      const coverData = isCoverOn ? (subCategoryCoverMap[cat.name] || getFolderCoverData(cat.shortName, cat.name, visualSettings, catIdx)) : null;
+                      const isCardDragging = draggingCardPath === cat.name;
+                      const isFolderDropTarget = dragOverFolder === cat.name;
+                      const isBeingDragged = draggedFolder === cat.name;
+
+                      return (
+                        <div
+                          key={cat.name}
+                          className={`folder-card is-mini ${isStripCover ? 'with-mini-cover' : ''} ${isCardBg ? 'with-cover-bg' : ''} ${isFolderDropTarget ? 'folder-drag-over' : ''} ${isBeingDragged ? 'folder-dragging' : ''} ${selectedFolderPaths.has(cat.name) ? 'folder-selected' : ''}`}
+                          onClick={() => {
+                            if (isFolderSelectMode) {
+                              toggleFolderSelection(cat.name);
+                            } else {
+                              openExplorer(cat.name);
+                            }
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              if (isFolderSelectMode) {
+                                toggleFolderSelection(cat.name);
+                              } else {
+                                openExplorer(cat.name);
+                              }
+                            }
+                          }}
+                          draggable={true}
+                          onDragStart={(e) => {
+                            setDraggedFolder(cat.name);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/folder-name', cat.name);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedFolder(null);
+                            setDragOverFolder(null);
+                          }}
+                          onDragOver={(e) => {
+                            if (draggedFolder && draggedFolder !== cat.name) {
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              setDragOverFolder(cat.name);
+                            } else if (e.dataTransfer.types.includes('Files')) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDraggingCardPath(cat.name);
+                            }
+                          }}
+                          onDragEnter={(e) => {
+                            if (draggedFolder && draggedFolder !== cat.name) {
+                              e.preventDefault();
+                              setDragOverFolder(cat.name);
+                            } else if (e.dataTransfer.types.includes('Files')) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDraggingCardPath(cat.name);
+                            }
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverFolder === cat.name) {
+                              setDragOverFolder(null);
+                            }
+                            if (draggingCardPath === cat.name) {
+                              setDraggingCardPath(null);
+                            }
+                          }}
+                          onDrop={async (e) => {
+                            if (draggedFolder) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleFolderDrop(cat.name);
+                              return;
+                            }
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setDraggingCardPath(null);
+                            const file = e.dataTransfer.files?.[0];
+                            if (file) {
+                              try {
+                                const dataUri = await readFileAsDataUrl(file);
+                                const nextCovers = { ...(visualSettings.customCovers || {}) };
+                                nextCovers[cat.name] = dataUri;
+                                nextCovers[cat.shortName] = dataUri;
+                                const nextVariations = { ...(visualSettings.variations || {}) };
+                                nextVariations[cat.name] = 0;
+                                nextVariations[cat.shortName] = 0;
+                                const nextSettings = { ...visualSettings, customCovers: nextCovers, variations: nextVariations };
+                                setVisualSettings(nextSettings);
+                                saveFolderVisualSettings(nextSettings);
+                              } catch (err) {
+                                console.error('Folder mini card drop failed:', err);
+                              }
+                            }
+                          }}
+                          style={isCardDragging ? { outline: '2px dashed var(--sb-accent, #3b82f6)', outlineOffset: '-2px' } : undefined}
+                        >
+                          {/* 全面背景型カバー */}
+                          {isCardBg && coverData && (
+                            <div
+                              className="folder-card-full-bg-layer"
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                zIndex: 0,
+                                isolation: 'isolate',
+                                overflow: 'hidden',
+                                backgroundColor: '#18181b',
+                                opacity: (visualSettings.opacity ?? 1.0) * 0.28
+                              }}
+                            >
+                              {renderCoverMediaLayers(
+                                coverData.backgroundUrl,
+                                coverData.fallbackSvgDataUri,
+                                coverData.backgroundPosition,
+                                coverData.desaturate,
+                                coverData.tintColor,
+                                coverData.blendMode,
+                                coverData.isCustom
+                              )}
+                            </div>
+                          )}
+
+                          {/* 左端スリムカバー帯（上部バナー型の省スペース版） */}
+                          {isStripCover && coverData && (
+                            <div
+                              className="folder-mini-cover-strip"
+                              style={{
+                                isolation: 'isolate',
+                                overflow: 'hidden',
+                                backgroundColor: '#18181b',
+                                opacity: visualSettings.opacity ?? 1.0,
+                                filter: `brightness(${visualSettings.brightness ?? 1.05}) contrast(1.06)`
+                              }}
+                            >
+                              {renderCoverMediaLayers(
+                                coverData.backgroundUrl,
+                                coverData.fallbackSvgDataUri,
+                                coverData.backgroundPosition,
+                                coverData.desaturate,
+                                coverData.tintColor,
+                                coverData.blendMode,
+                                coverData.isCustom
+                              )}
+                            </div>
+                          )}
+
+                          <div className="folder-mini-main">
+                            <div
+                              className="folder-card-checkbox-wrap"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleFolderSelection(cat.name);
+                              }}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                userSelect: 'none',
+                                flexShrink: 0
+                              }}
+                              title={selectedFolderPaths.has(cat.name) ? (lang === 'en' ? 'Deselect folder' : 'フォルダーの選択を解除') : (lang === 'en' ? 'Select folder' : 'フォルダーを選択')}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedFolderPaths.has(cat.name)}
+                                onChange={() => {}}
+                                style={{
+                                  cursor: 'pointer',
+                                  width: '12px',
+                                  height: '12px',
+                                  margin: 0,
+                                  accentColor: 'var(--sb-accent, #3b82f6)'
+                                }}
+                              />
+                            </div>
+
+                            <div
+                              className="folder-grip-handle folder-mini-grip"
+                              draggable={true}
+                              onDragStart={(e) => {
+                                e.stopPropagation();
+                                setDraggedFolder(cat.name);
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/folder-name', cat.name);
+                              }}
+                              title={lang === 'en' ? 'Drag to reorder folder' : 'ドラッグしてフォルダーの並び順を入れ替え'}
+                            >
+                              ⠿
+                            </div>
+
+                            {!isStripCover && (
+                              <div className="folder-mini-icon-wrap">
+                                <FolderIcon size={15} />
+                              </div>
+                            )}
+
+                            <div className="folder-mini-text">
+                              <div className="folder-mini-name" title={cat.displayShortName}>
+                                {cat.displayShortName}
+                              </div>
+                              <div className="folder-mini-subinfo">
+                                {cat.childFolderCount > 0
+                                  ? (lang === 'en' ? `${cat.childFolderCount} sub` : `${cat.childFolderCount} サブ`)
+                                  : (lang === 'en' ? 'Direct' : '単一階層')}
+                              </div>
+                            </div>
+
+                            <div className="folder-card-count folder-mini-count" title={`${cat.totalCount} files`}>
+                              {cat.totalCount}
+                            </div>
+                          </div>
+
+                          {/* ホバー時操作バー（省スペース維持のためホバーで出現） */}
+                          <div className="folder-mini-actions" onClick={(e) => e.stopPropagation()}>
+                            {isCoverOn && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="folder-card-rename-btn"
+                                  title={lang === 'en' ? 'Next cover candidate' : 'カバー画像を順送り'}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const next = shuffleFolderCover(cat.name, cat.shortName, visualSettings);
+                                    setVisualSettings(next);
+                                  }}
+                                >
+                                  <ShuffleIcon size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="folder-card-rename-btn"
+                                  title={lang === 'en' ? 'Customize cover' : 'カバー画像・図絵を設定'}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCoverModalTarget({ path: cat.name, name: cat.shortName });
+                                    setCoverInputUrl(visualSettings.customCovers?.[cat.name] || visualSettings.customCovers?.[cat.shortName] || '');
+                                  }}
+                                >
+                                  <UploadIcon size={11} />
+                                </button>
+                              </>
+                            )}
+                            {!explorerCategory && (
+                              <button
+                                type="button"
+                                className="folder-card-prefix-btn"
+                                title={
+                                  cat.shortName.startsWith('00_')
+                                    ? (lang === 'en' ? 'Remove "00_" prefix' : '「00_」を解除')
+                                    : (lang === 'en' ? 'Add "00_" prefix' : '「00_」を先頭に付与')
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTogglePrefix00(cat.name, cat.handle);
+                                }}
+                              >
+                                {cat.shortName.startsWith('00_') ? '00_✓' : '+00_'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="folder-card-rename-btn"
+                              title={lang === 'en' ? 'Rename this folder' : 'フォルダー名を変更'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenRenameFolderModal(cat.name, cat.handle);
+                              }}
+                            >
+                              <EditIcon />
+                            </button>
+                            <button
+                              type="button"
+                              className="folder-card-rename-btn"
+                              title={lang === 'en' ? 'Move this folder to another location' : 'このフォルダーを別の場所へ移動'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openMoveFolderDialog(cat.name);
+                              }}
+                            >
+                              <MoveIcon />
+                            </button>
+                            <button
+                              type="button"
+                              className="folder-card-delete-btn"
+                              title={lang === 'en' ? 'Delete this folder' : 'フォルダーを削除'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteFolder(cat.name, cat.handle);
+                              }}
+                            >
+                              <DeleteIcon />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 ) : (
                 <div className="explorer-folders-grid">
-                {subCategories.map(cat => {
+                {subCategories.map((cat, catIdx) => {
                 const isCoverOn = visualSettings.enabled;
                 const isBanner = isCoverOn && visualSettings.layout === 'banner';
                 const isCardBg = isCoverOn && visualSettings.layout === 'card-bg';
-                const coverData = isCoverOn ? getFolderCoverData(cat.shortName, cat.name, visualSettings) : null;
+                const coverData = isCoverOn ? (subCategoryCoverMap[cat.name] || getFolderCoverData(cat.shortName, cat.name, visualSettings, catIdx)) : null;
                 const isCardDragging = draggingCardPath === cat.name;
                 const isFolderDropTarget = dragOverFolder === cat.name;
                 const isBeingDragged = draggedFolder === cat.name;
@@ -2965,14 +3775,25 @@ export const FolderExplorer: React.FC = () => {
                       <div 
                         className="folder-card-full-bg-layer"
                         style={{
-                          backgroundColor: coverData.gradient ? coverData.gradient[0] : '#0f172a',
-                          backgroundImage: (coverData.fallbackSvgDataUri && coverData.backgroundUrl !== coverData.fallbackSvgDataUri)
-                            ? `url("${coverData.backgroundUrl}"), url("${coverData.fallbackSvgDataUri}")`
-                            : `url("${coverData.backgroundUrl}")`,
-                          backgroundPosition: coverData.backgroundPosition || 'center center',
-                          opacity: (visualSettings.opacity ?? 1.0) * 0.28
+                          position: 'absolute',
+                          inset: 0,
+                          zIndex: 0,
+                          isolation: 'isolate',
+                          overflow: 'hidden',
+                          backgroundColor: '#18181b',
+                          opacity: (visualSettings.opacity ?? 1.0) * 0.30
                         }}
-                      />
+                      >
+                        {renderCoverMediaLayers(
+                          coverData.backgroundUrl,
+                          coverData.fallbackSvgDataUri,
+                          coverData.backgroundPosition,
+                          coverData.desaturate,
+                          coverData.tintColor,
+                          coverData.blendMode,
+                          coverData.isCustom
+                        )}
+                      </div>
                     )}
 
                     {/* 上部ヘッダーバナー */}
@@ -2981,15 +3802,23 @@ export const FolderExplorer: React.FC = () => {
                         <div 
                           className="folder-cover-bg-image"
                           style={{
-                            backgroundColor: coverData.gradient ? coverData.gradient[0] : '#0f172a',
-                            backgroundImage: (coverData.fallbackSvgDataUri && coverData.backgroundUrl !== coverData.fallbackSvgDataUri)
-                              ? `url("${coverData.backgroundUrl}"), url("${coverData.fallbackSvgDataUri}")`
-                              : `url("${coverData.backgroundUrl}")`,
-                            backgroundPosition: coverData.backgroundPosition || 'center center',
+                            isolation: 'isolate',
+                            overflow: 'hidden',
+                            backgroundColor: '#18181b',
                             opacity: visualSettings.opacity ?? 1.0,
-                            filter: `brightness(${visualSettings.brightness ?? 1.05}) contrast(1.02)`
+                            filter: `brightness(${visualSettings.brightness ?? 1.05}) contrast(1.06)`
                           }}
-                        />
+                        >
+                          {renderCoverMediaLayers(
+                            coverData.backgroundUrl,
+                            coverData.fallbackSvgDataUri,
+                            coverData.backgroundPosition,
+                            coverData.desaturate,
+                            coverData.tintColor,
+                            coverData.blendMode,
+                            coverData.isCustom
+                          )}
+                        </div>
                         <div className="folder-cover-overlay" />
                         
                         <span className="folder-cover-badge">
@@ -3887,7 +4716,7 @@ export const FolderExplorer: React.FC = () => {
                 </button>
               </div>
               {(() => {
-                const modalCoverData = getFolderCoverData(coverModalTarget.name, coverModalTarget.path, visualSettings);
+                const modalCoverData = subCategoryCoverMap[coverModalTarget.path] || getFolderCoverData(coverModalTarget.name, coverModalTarget.path, visualSettings);
                 const hasStaged = !!coverInputUrl.trim();
                 const currentBg = hasStaged ? coverInputUrl.trim() : modalCoverData.backgroundUrl;
                 const fallbackBg = modalCoverData.fallbackSvgDataUri;
@@ -3899,10 +4728,8 @@ export const FolderExplorer: React.FC = () => {
                         height: '84px',
                         borderRadius: '0px',
                         border: '1px solid var(--card-border, rgba(120, 120, 120, 0.3))',
-                        backgroundColor: modalCoverData.gradient ? modalCoverData.gradient[0] : '#0f172a',
-                        backgroundImage: (fallbackBg && currentBg !== fallbackBg) ? `url("${currentBg}"), url("${fallbackBg}")` : `url("${currentBg}")`,
-                        backgroundSize: 'cover',
-                        backgroundPosition: modalCoverData.backgroundPosition || 'center center',
+                        backgroundColor: '#18181b',
+                        isolation: 'isolate',
                         position: 'relative',
                         overflow: 'hidden',
                         display: 'flex',
@@ -3914,7 +4741,16 @@ export const FolderExplorer: React.FC = () => {
                         transition: 'background-position 0.2s ease'
                       }}
                     >
-                      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(0,0,0,0.02) 0%, rgba(0,0,0,0.2) 100%)' }} />
+                      {renderCoverMediaLayers(
+                        currentBg,
+                        fallbackBg,
+                        modalCoverData.backgroundPosition,
+                        modalCoverData.desaturate,
+                        modalCoverData.tintColor,
+                        modalCoverData.blendMode,
+                        hasStaged || modalCoverData.isCustom
+                      )}
+                      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(0,0,0,0.02) 0%, rgba(0,0,0,0.2) 100%)', zIndex: 1 }} />
                       <span style={{ position: 'relative', zIndex: 2, fontSize: '10px', fontWeight: 800, padding: '2px 8px', background: 'rgba(0,0,0,0.85)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.5)', textShadow: '0 1px 2px rgba(0,0,0,0.9)' }}>
                         {hasStaged ? '✨ 独自画像 (適用中)' : `${modalCoverData.badge} (${modalCoverData.currentIndex}/${modalCoverData.totalCandidates})`}
                       </span>

@@ -764,21 +764,23 @@ export const MainContent = () => {
     }
   };
 
+  const syncPlayingState = React.useCallback(() => {
+    const speaking = isAnyAudioSpeaking();
+    setIsPlayingAudio(speaking);
+    const localPausedNow = isLocalEdgeTtsPaused();
+    const nativePausedNow = Boolean(window.speechSynthesis?.paused);
+    const paused = localPausedNow || nativePausedNow || (isPausedAudioRef.current && speaking);
+    if (!speaking && isPausedAudioRef.current) {
+      isPausedAudioRef.current = false;
+      pausedNativeChunkIndexRef.current = null;
+    }
+    setIsPausedAudio(paused);
+  }, []);
+
   useEffect(() => {
-    const syncPlaying = () => {
-      const speaking = isAnyAudioSpeaking();
-      setIsPlayingAudio(speaking);
-      const localPausedNow = isLocalEdgeTtsPaused();
-      const nativePausedNow = Boolean(window.speechSynthesis?.paused);
-      const paused = localPausedNow || nativePausedNow || (isPausedAudioRef.current && speaking);
-      if (!speaking && isPausedAudioRef.current) {
-        isPausedAudioRef.current = false;
-        pausedNativeChunkIndexRef.current = null;
-      }
-      setIsPausedAudio(paused);
-    };
-    const unsubLocal = subscribeLocalEdgeTtsState(syncPlaying);
-    const unsubLocalPause = subscribeLocalEdgeTtsPauseState(syncPlaying);
+    syncPlayingState();
+    const unsubLocal = subscribeLocalEdgeTtsState(syncPlayingState);
+    const unsubLocalPause = subscribeLocalEdgeTtsPauseState(syncPlayingState);
     const handleExternalStop = () => {
       nativeSessionIdRef.current += 1;
       clearNativeRestartTimer();
@@ -792,14 +794,19 @@ export const MainContent = () => {
       setIsPlayingAudio(false);
     };
     window.addEventListener('ttsStoppedExternally', handleExternalStop);
-    const handleInterval = setInterval(syncPlaying, 200);
     return () => {
       unsubLocal();
       unsubLocalPause();
       window.removeEventListener('ttsStoppedExternally', handleExternalStop);
-      clearInterval(handleInterval);
     };
-  }, []);
+  }, [syncPlayingState]);
+
+  // 音声再生・一時停止中のみ200msポーリングを行い、待機時の不要なバックグラウンド処理を削減
+  useEffect(() => {
+    if (!isPlayingAudio && !isPausedAudio) return;
+    const handleInterval = setInterval(syncPlayingState, 200);
+    return () => clearInterval(handleInterval);
+  }, [isPlayingAudio, isPausedAudio, syncPlayingState]);
 
   const stopAudio = () => {
     nativeSessionIdRef.current += 1;

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAppContext } from '../AppContext';
 import { THEMES, FONT_MAP, applyThemeStyle, getFolderColorForTheme, setFolderColorForTheme, getPaperSettingsForTheme, getMainBgWhiteForTheme, setMainBgWhiteForTheme, resetThemeToDefault, resetAllThemesToDefault, setAllThemesMainBgWhite } from '../theme';
 import { applySettingsToDOM } from '../settingsSync';
-import { loadFolderVisualSettings, saveFolderVisualSettings, FolderVisualSettings, FolderCoverStyle, FolderCoverLayout, FolderCoverPosition, parsePositionPercent, getCategoryTheme } from '../folderVisuals';
+import { loadFolderVisualSettings, saveFolderVisualSettings, getActiveColorConfig, withUpdatedActiveColor, FolderVisualSettings, FolderCoverStyle, FolderColorTone, FolderTextureType, FOLDER_COLOR_TONE_PALETTES, TACTILE_MATERIALS, TactileMaterialKey, computeGradientStepHex, FolderCoverLayout, FolderCoverPosition, parsePositionPercent, getCategoryTheme } from '../folderVisuals';
 import { FILE_MARK_DEFS, DEFAULT_MARK_COLORS, FileMarkIcon } from '../fileMarks';
 import { downloadFileBlob } from '../utils';
 import { SYNC_FILENAME } from '../syncData';
@@ -70,6 +70,7 @@ export const SettingsPanel = () => {
   });
 
   useEffect(() => {
+    if (!settingsOpen) return;
     const loadSettings = () => {
       const currentTheme = (localStorage.getItem('lv_theme') === 'ocean' || localStorage.getItem('lv_theme') === 'dark' ? 'black' : localStorage.getItem('lv_theme')) || 'mono';
       setVals({
@@ -921,12 +922,44 @@ export const SettingsPanel = () => {
               </div>
             </div>
 
-            {/* 絵柄スタイル（イラスト / 写真） */}
+            {/* 絵柄スタイル（テクスチャー / マットカラー / イラスト / 写真） */}
             <div className="setting-row">
               <div className="setting-label">
-                {lang === 'en' ? 'ARTWORK STYLE' : '絵柄・アートスタイル'}
+                {lang === 'en' ? 'ARTWORK STYLE' : '絵柄・カバー表現スタイル'}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => updateVisualSettings({ style: 'pattern' })}
+                  style={{
+                    padding: '10px 12px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    border: visualSettings.style === 'pattern' ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                    background: visualSettings.style === 'pattern' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                    color: visualSettings.style === 'pattern' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  ▦ {lang === 'en' ? 'Industrial Texture' : 'テクスチャー'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateVisualSettings({ style: 'solid' })}
+                  style={{
+                    padding: '10px 12px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    border: visualSettings.style === 'solid' ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                    background: visualSettings.style === 'solid' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                    color: visualSettings.style === 'solid' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  ■ {lang === 'en' ? 'Matte Solid Color' : 'マットカラー (無地)'}
+                </button>
                 <button
                   type="button"
                   onClick={() => updateVisualSettings({ style: 'illustration' })}
@@ -961,6 +994,489 @@ export const SettingsPanel = () => {
                 </button>
               </div>
             </div>
+
+            {/* カラートーン（テクスチャー / マットカラー選択時・それぞれ独立保存） */}
+            {(visualSettings.style === 'pattern' || visualSettings.style === 'solid') && (() => {
+              const activeColor = getActiveColorConfig(visualSettings);
+              const updateActiveColor = (patch: Partial<typeof activeColor>) => {
+                const next = withUpdatedActiveColor(visualSettings, patch);
+                setVisualSettings(next);
+                saveFolderVisualSettings(next);
+              };
+
+              return (
+              <div className="setting-row">
+                <div className="setting-label">
+                  {visualSettings.style === 'solid'
+                    ? (lang === 'en' ? 'COLOR MODE & GRADIENT (MATTE SOLID · INDEPENDENT)' : 'カラー方式・グラデーション（マットカラー用／個別保持）')
+                    : (lang === 'en' ? 'COLOR MODE & GRADIENT (TEXTURE · INDEPENDENT)' : 'カラー方式・グラデーション（テクスチャー用／個別保持）')}
+                </div>
+
+                {visualSettings.style === 'pattern' && (
+                  <button
+                    type="button"
+                    onClick={() => updateActiveColor({ colorTone: 'natural' })}
+                    style={{
+                      width: '100%',
+                      marginTop: '6px',
+                      padding: '9px 10px',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      border: activeColor.colorTone === 'natural' ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                      background: activeColor.colorTone === 'natural' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                      color: activeColor.colorTone === 'natural' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: '5px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <span>{lang === 'en' ? 'Natural Color (18 Material Photos As-Is)' : '自然カラー（18種の素材写真そのまま）'}</span>
+                    <span style={{ display: 'flex', gap: '3px', width: '100%' }}>
+                      {['#7E8285', '#6E4C36', '#3B663D', '#A86E44', '#8F4334', '#467F99'].map((hex, idx) => (
+                        <span key={idx} style={{ flex: 1, height: '6px', backgroundColor: hex, border: '1px solid rgba(128,128,128,0.25)' }} />
+                      ))}
+                    </span>
+                  </button>
+                )}
+
+                {/* 段階グラデーション選択（単色濃淡 Tints→Shades / 2色グラデーション） */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => updateActiveColor({ colorTone: 'gradient-mono' })}
+                    style={{
+                      padding: '8px 10px',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      border: activeColor.colorTone === 'gradient-mono' ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                      background: activeColor.colorTone === 'gradient-mono' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                      color: activeColor.colorTone === 'gradient-mono' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: '5px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <span>{lang === 'en' ? 'Gradient: Tints → Shades' : '段階グラデーション（濃淡）'}</span>
+                    <span style={{ display: 'flex', gap: '2px', width: '100%' }}>
+                      {Array.from({ length: 8 }).map((_, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            flex: 1,
+                            height: '6px',
+                            backgroundColor: computeGradientStepHex(idx, 8, withUpdatedActiveColor(visualSettings, { colorTone: 'gradient-mono' }))
+                          }}
+                        />
+                      ))}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => updateActiveColor({ colorTone: 'gradient-dual' })}
+                    style={{
+                      padding: '8px 10px',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      border: activeColor.colorTone === 'gradient-dual' ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                      background: activeColor.colorTone === 'gradient-dual' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                      color: activeColor.colorTone === 'gradient-dual' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: '5px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <span>{lang === 'en' ? 'Gradient: 2-Color A → B' : '段階グラデーション（2色）'}</span>
+                    <span style={{ display: 'flex', gap: '2px', width: '100%' }}>
+                      {Array.from({ length: 8 }).map((_, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            flex: 1,
+                            height: '6px',
+                            backgroundColor: computeGradientStepHex(idx, 8, withUpdatedActiveColor(visualSettings, { colorTone: 'gradient-dual' }))
+                          }}
+                        />
+                      ))}
+                    </span>
+                  </button>
+                </div>
+
+                {/* 段階グラデーション設定パネル */}
+                {(activeColor.colorTone === 'gradient-mono' || activeColor.colorTone === 'gradient-dual') && (
+                  <div style={{ marginTop: '8px', padding: '10px', border: '1px solid var(--panel-item-border)', background: 'var(--panel-item-bg)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {activeColor.colorTone === 'gradient-mono' ? (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 700 }}>
+                            {lang === 'en' ? 'Base Color (Tints→Shades):' : '基準カラー（明→暗ステップ）:'}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <input
+                              type="color"
+                              value={activeColor.gradientBaseColor}
+                              onChange={(e) => updateActiveColor({ gradientBaseColor: e.target.value })}
+                              style={{ width: '32px', height: '24px', padding: '1px', border: '1px solid var(--panel-item-border)', background: 'transparent', cursor: 'pointer' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateActiveColor({
+                                gradientDirection: activeColor.gradientDirection === 'dark-to-light' ? 'light-to-dark' : 'dark-to-light'
+                              })}
+                              style={{ padding: '3px 8px', fontSize: '10.5px', fontWeight: 700, border: '1px solid var(--panel-item-border)', background: 'transparent', color: 'var(--panel-text)', cursor: 'pointer' }}
+                            >
+                              {activeColor.gradientDirection === 'dark-to-light' ? '暗 → 明' : '明 → 暗'}
+                            </button>
+                          </div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '5px' }}>
+                          {['#B85D43', '#5B8A82', '#667994', '#748C5E', '#A68D5E', '#8C6D7B'].map(swatch => (
+                            <button
+                              key={swatch}
+                              type="button"
+                              onClick={() => updateActiveColor({ gradientBaseColor: swatch })}
+                              style={{
+                                height: '20px',
+                                backgroundColor: swatch,
+                                border: activeColor.gradientBaseColor.toUpperCase() === swatch ? '2px solid #ffffff' : '1px solid rgba(128,128,128,0.4)',
+                                cursor: 'pointer'
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 700 }}>
+                            {lang === 'en' ? 'Start → End Colors:' : '開始色 → 終了色:'}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <input
+                              type="color"
+                              value={activeColor.gradientStartColor}
+                              onChange={(e) => updateActiveColor({ gradientStartColor: e.target.value })}
+                              style={{ width: '30px', height: '24px', padding: '1px', border: '1px solid var(--panel-item-border)', background: 'transparent', cursor: 'pointer' }}
+                            />
+                            <span style={{ fontSize: '11px', opacity: 0.7 }}>→</span>
+                            <input
+                              type="color"
+                              value={activeColor.gradientEndColor}
+                              onChange={(e) => updateActiveColor({ gradientEndColor: e.target.value })}
+                              style={{ width: '30px', height: '24px', padding: '1px', border: '1px solid var(--panel-item-border)', background: 'transparent', cursor: 'pointer' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateActiveColor({
+                                gradientStartColor: activeColor.gradientEndColor,
+                                gradientEndColor: activeColor.gradientStartColor
+                              })}
+                              title={lang === 'en' ? 'Swap Start ↔ End colors' : '開始色と終了色（上下）を入れ替え'}
+                              style={{ padding: '3px 8px', fontSize: '10.5px', fontWeight: 700, border: '1px solid var(--panel-item-border)', background: 'transparent', color: 'var(--panel-text)', cursor: 'pointer' }}
+                            >
+                              {lang === 'en' ? '⇅ Swap' : '⇅ 上下入替'}
+                            </button>
+                          </div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
+                          {[
+                            { s: '#5B8A82', e: '#A86B58', label: 'ティール → テラコッタ' },
+                            { s: '#667994', e: '#A68D5E', label: 'スレート → オークル' },
+                            { s: '#96BEA3', e: '#4B678A', label: 'セージ → ネイビー' },
+                            { s: '#C4B7AA', e: '#52525B', label: 'サンド → チャコール' },
+                          ].map((p, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => updateActiveColor({ gradientStartColor: p.s, gradientEndColor: p.e })}
+                              style={{
+                                padding: '4px 6px',
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                border: '1px solid var(--panel-item-border)',
+                                background: `linear-gradient(90deg, ${p.s} 0%, ${p.e} 100%)`,
+                                color: '#ffffff',
+                                textShadow: '0 1px 2px rgba(0,0,0,0.85)',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+
+                    {/* 子カテゴリー継承派生オプション */}
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', marginTop: '2px' }}>
+                      <input
+                        type="checkbox"
+                        checked={activeColor.deriveSubGradient}
+                        onChange={(e) => updateActiveColor({ deriveSubGradient: e.target.checked })}
+                      />
+                      <span>
+                        {lang === 'en'
+                          ? 'Derive sub-category gradient from parent folder color'
+                          : '中間の子カテゴリーを開いた時、親フォルダーの色から派生グラデーションを作る'}
+                      </span>
+                    </label>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+                  {(Object.keys(FOLDER_COLOR_TONE_PALETTES) as Array<keyof typeof FOLDER_COLOR_TONE_PALETTES>).map(toneKey => {
+                    const paletteInfo = FOLDER_COLOR_TONE_PALETTES[toneKey];
+                    const isActive = activeColor.colorTone === toneKey;
+                    return (
+                      <button
+                        key={toneKey}
+                        type="button"
+                        onClick={() => updateActiveColor({ colorTone: toneKey })}
+                        style={{
+                          padding: '8px 10px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          border: isActive ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                          background: isActive ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                          color: isActive ? 'var(--panel-bg)' : 'var(--panel-text)',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          gap: '5px',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <span>{lang === 'en' ? paletteInfo.labelEn : paletteInfo.labelJa}</span>
+                        <span style={{ display: 'flex', gap: '3px', width: '100%' }}>
+                          {paletteInfo.colors.slice(0, 6).map((c, idx) => (
+                            <span
+                              key={idx}
+                              style={{
+                                flex: 1,
+                                height: '6px',
+                                backgroundColor: c.base,
+                                border: '1px solid rgba(128, 128, 128, 0.25)'
+                              }}
+                            />
+                          ))}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => updateActiveColor({ colorTone: 'raw' })}
+                    style={{
+                      padding: '8px 10px',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      border: activeColor.colorTone === 'raw' ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                      background: activeColor.colorTone === 'raw' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                      color: activeColor.colorTone === 'raw' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: '5px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <span>{lang === 'en' ? 'Raw Monochrome' : '白黒・着色なし'}</span>
+                    <span style={{ display: 'flex', gap: '3px', width: '100%' }}>
+                      {['#09090B', '#27272A', '#52525B', '#71717A', '#A1A1AA', '#D4D4D8'].map((hex, idx) => (
+                        <span key={idx} style={{ flex: 1, height: '6px', backgroundColor: hex, border: '1px solid rgba(128,128,128,0.25)' }} />
+                      ))}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => updateActiveColor({ colorTone: 'custom' })}
+                    style={{
+                      padding: '8px 10px',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      border: activeColor.colorTone === 'custom' ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                      background: activeColor.colorTone === 'custom' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                      color: activeColor.colorTone === 'custom' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: '5px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <span>{lang === 'en' ? 'Custom Single Color' : 'カスタム単色指定'}</span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                      <span style={{ flex: 1, height: '6px', backgroundColor: activeColor.customTintColor, border: '1px solid rgba(128,128,128,0.35)' }} />
+                      <span style={{ fontSize: '10px', fontFamily: 'var(--font-mono, monospace)', opacity: 0.85 }}>
+                        {activeColor.customTintColor.toUpperCase()}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                {activeColor.colorTone === 'custom' && (
+                  <div style={{ marginTop: '8px', padding: '10px', border: '1px solid var(--panel-item-border)', background: 'var(--panel-item-bg)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <span style={{ fontSize: '11px', fontWeight: 700 }}>
+                        {lang === 'en' ? 'Select Tint Color:' : '重ねるフィルター色を選択:'}
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <input
+                          type="color"
+                          value={activeColor.customTintColor}
+                          onChange={(e) => updateActiveColor({ customTintColor: e.target.value })}
+                          style={{ width: '32px', height: '24px', padding: '1px', border: '1px solid var(--panel-item-border)', background: 'transparent', cursor: 'pointer' }}
+                        />
+                        <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono, monospace)', fontWeight: 700 }}>
+                          {activeColor.customTintColor.toUpperCase()}
+                        </span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '5px' }}>
+                      {['#748C5E', '#A86B58', '#5B8A82', '#A68D5E', '#667994', '#8C6D7B', '#9BB5D4', '#7B8087'].map(swatch => (
+                        <button
+                          key={swatch}
+                          type="button"
+                          onClick={() => updateActiveColor({ customTintColor: swatch })}
+                          title={swatch}
+                          style={{
+                            height: '20px',
+                            backgroundColor: swatch,
+                            border: activeColor.customTintColor.toUpperCase() === swatch.toUpperCase()
+                              ? '2px solid #ffffff'
+                              : '1px solid rgba(128,128,128,0.4)',
+                            cursor: 'pointer'
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              );
+            })()}
+
+            {/* テクスチャー素材・柄の種類（テクスチャー選択時） */}
+            {visualSettings.style === 'pattern' && (
+              <div className="setting-row">
+                <div className="setting-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>{lang === 'en' ? 'TEXTURE MATERIAL (3 VARIANTS EACH)' : 'テクスチャー素材（各3種バリエーション）'}</span>
+                  <div style={{ display: 'inline-flex', gap: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={() => updateVisualSettings({ textureMixMode: visualSettings.textureMixMode === 'single' ? 'random' : 'single' })}
+                      style={{
+                        padding: '2px 8px',
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        border: '1px solid var(--panel-item-border)',
+                        background: visualSettings.textureMixMode === 'single' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                        color: visualSettings.textureMixMode === 'single' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {visualSettings.textureMixMode === 'single' ? '単一素材で統一中' : 'ランダム配置中'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateVisualSettings({ shuffleSeed: (visualSettings.shuffleSeed || 0) + 1, variations: {} })}
+                      style={{
+                        padding: '2px 8px',
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        border: '1px solid var(--panel-item-border)',
+                        background: 'var(--panel-item-bg)',
+                        color: 'var(--panel-text)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      ↻ シャッフル
+                    </button>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => updateVisualSettings({ textureType: 'auto' })}
+                    style={{
+                      padding: '7px 6px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      border: (visualSettings.textureType || 'auto') === 'auto' ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                      background: (visualSettings.textureType || 'auto') === 'auto' ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                      color: (visualSettings.textureType || 'auto') === 'auto' ? 'var(--panel-bg)' : 'var(--panel-text)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    {lang === 'en' ? 'All 18 Mix' : '全18種ランダム'}
+                  </button>
+                  {(Object.keys(TACTILE_MATERIALS) as TactileMaterialKey[]).map(matKey => {
+                    const isActive = visualSettings.textureType === matKey;
+                    const labelShortJa = TACTILE_MATERIALS[matKey].labelJa;
+                    const labelShortEn = TACTILE_MATERIALS[matKey].labelEn;
+                    return (
+                      <button
+                        key={matKey}
+                        type="button"
+                        onClick={() => updateVisualSettings({ textureType: matKey })}
+                        style={{
+                          padding: '7px 6px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          border: isActive ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                          background: isActive ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                          color: isActive ? 'var(--panel-bg)' : 'var(--panel-text)',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        {lang === 'en' ? labelShortEn : labelShortJa}
+                      </button>
+                    );
+                  })}
+                  {([
+                    { key: 'hairline', ja: 'ヘアライン', en: 'Hairline' },
+                    { key: 'grid', ja: '方眼グリッド', en: 'Grid' },
+                  ] as const).map(opt => {
+                    const isActive = visualSettings.textureType === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => updateVisualSettings({ textureType: opt.key as FolderTextureType })}
+                        style={{
+                          padding: '7px 6px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          border: isActive ? '1.5px solid var(--sb-accent, #3b82f6)' : '1px solid var(--panel-item-border)',
+                          background: isActive ? 'var(--panel-tab-active)' : 'var(--panel-item-bg)',
+                          color: isActive ? 'var(--panel-bg)' : 'var(--panel-text)',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        {lang === 'en' ? opt.en : opt.ja}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* レイアウト（ヘッダーバナー型 / 全面背景型） */}
             <div className="setting-row">
