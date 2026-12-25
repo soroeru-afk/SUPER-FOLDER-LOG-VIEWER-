@@ -433,17 +433,40 @@ export const MainContent = () => {
   }, []);
 
   const [showScrollTop, setShowScrollTop] = useState(false);
-  const handleContentScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    if (writingMode === 'vertical' && !isEditing) return;
-    const shouldShow = e.currentTarget.scrollTop > 150;
-    if (shouldShow !== showScrollTop) {
-      setShowScrollTop(shouldShow);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+
+  const updateScrollNavVisibility = (el?: HTMLElement | null) => {
+    if (writingMode === 'vertical' && !isEditing) {
+      setShowScrollTop(false);
+      setShowScrollBottom(false);
+      return;
     }
+    const target = el ?? document.getElementById('content-area');
+    if (!target) {
+      setShowScrollTop(false);
+      setShowScrollBottom(false);
+      return;
+    }
+    const maxScroll = target.scrollHeight - target.clientHeight;
+    const nextShowTop = target.scrollTop > 150;
+    const nextShowBottom = maxScroll > 150 && (maxScroll - target.scrollTop) > 80;
+    setShowScrollTop(prev => (prev !== nextShowTop ? nextShowTop : prev));
+    setShowScrollBottom(prev => (prev !== nextShowBottom ? nextShowBottom : prev));
+  };
+
+  const handleContentScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    updateScrollNavVisibility(e.currentTarget);
   };
   const scrollToTop = () => {
     const contentAreaEl = document.getElementById('content-area');
     if (contentAreaEl) {
       contentAreaEl.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+  const scrollToBottom = () => {
+    const contentAreaEl = document.getElementById('content-area');
+    if (contentAreaEl) {
+      contentAreaEl.scrollTo({ top: contentAreaEl.scrollHeight, behavior: 'smooth' });
     }
   };
 
@@ -842,6 +865,31 @@ export const MainContent = () => {
       contentAreaEl.scrollLeft = 0;
     }
   }, [writingMode, currentFileObj, speakerModeEnabled]);
+
+  useEffect(() => {
+    if (viewMode !== 'reader' || !currentFileObj) {
+      setShowScrollTop(false);
+      setShowScrollBottom(false);
+      return;
+    }
+    const check = () => updateScrollNavVisibility();
+    const rafId = requestAnimationFrame(check);
+    const timerId = window.setTimeout(check, 80);
+
+    const el = document.getElementById('content-area');
+    const innerEl = document.getElementById('content-inner');
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && (el || innerEl)) {
+      observer = new ResizeObserver(check);
+      if (el) observer.observe(el);
+      if (innerEl) observer.observe(innerEl);
+    }
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+      observer?.disconnect();
+    };
+  }, [viewMode, currentFileObj, writingMode, isEditing, displayContent, speakerModeEnabled, currentFS, currentLH, paperMode]);
 
   const playChunksFromIndex = (
     chunks: string[],
@@ -2259,36 +2307,77 @@ export const MainContent = () => {
 
           </div>
         </div>
-        {showScrollTop && (
-          <button
-            onClick={scrollToTop}
+        {(showScrollTop || showScrollBottom) && (
+          <div
             style={{
               position: 'absolute',
               bottom: '24px',
               right: '24px',
               zIndex: 100,
-              width: '44px',
-              height: '44px',
-              borderRadius: '0px',
-              background: 'var(--btn-bg)',
-              color: 'var(--btn-text)',
-              border: '1px solid var(--btn-border)',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-              opacity: 0.9,
-              transition: 'all 0.2s ease'
+              flexDirection: 'column',
+              gap: '6px'
             }}
-            onMouseEnter={e => e.currentTarget.style.opacity = '1'}
-            onMouseLeave={e => e.currentTarget.style.opacity = '0.9'}
-            title={lang === 'en' ? 'Scroll to top' : '一番上へ'}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 19V5M5 12l7-7 7 7"/>
-            </svg>
-          </button>
+            {showScrollTop && (
+              <button
+                type="button"
+                onClick={scrollToTop}
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '0px',
+                  background: 'var(--btn-bg)',
+                  color: 'var(--btn-text)',
+                  border: '1px solid var(--btn-border)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                  opacity: 0.9,
+                  transition: 'all 0.2s ease'
+                }}
+                onMouseEnter={e => e.currentTarget.style.opacity = '1'}
+                onMouseLeave={e => e.currentTarget.style.opacity = '0.9'}
+                title={lang === 'en' ? 'Scroll to top' : '一番上（先頭）へ'}
+                aria-label={lang === 'en' ? 'Scroll to top' : '一番上へ'}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 19V5M5 12l7-7 7 7"/>
+                </svg>
+              </button>
+            )}
+            {showScrollBottom && (
+              <button
+                type="button"
+                onClick={scrollToBottom}
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '0px',
+                  background: 'var(--btn-bg)',
+                  color: 'var(--btn-text)',
+                  border: '1px solid var(--btn-border)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                  opacity: 0.9,
+                  transition: 'all 0.2s ease'
+                }}
+                onMouseEnter={e => e.currentTarget.style.opacity = '1'}
+                onMouseLeave={e => e.currentTarget.style.opacity = '0.9'}
+                title={lang === 'en' ? 'Scroll to bottom' : '一番下（最後）へ'}
+                aria-label={lang === 'en' ? 'Scroll to bottom' : '一番下へ'}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 5v14M19 12l-7 7-7-7"/>
+                </svg>
+              </button>
+            )}
+          </div>
         )}
         </>
       )}

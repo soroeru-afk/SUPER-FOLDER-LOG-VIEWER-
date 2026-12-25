@@ -1,5 +1,5 @@
 // Service Worker for SUPER FOLDER LOG VIEWER +
-const CACHE_NAME = 'sf-log-viewer-v3.7.26';
+const CACHE_NAME = 'sf-log-viewer-v3.7.27';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
