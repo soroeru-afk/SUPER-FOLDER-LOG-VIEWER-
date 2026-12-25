@@ -344,6 +344,15 @@ export function applyThemeStyle(key: string, isWhiteOverride?: boolean) {
   document.documentElement.setAttribute('data-theme-dark', isDark ? 'true' : 'false');
   document.documentElement.setAttribute('data-theme-key', key);
 
+  const themeHeaderColor = t.sbBg || t.mainBg || '#14161A';
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', themeHeaderColor);
+  }
+  if (document.body) {
+    document.body.style.backgroundColor = t.mainBg || themeHeaderColor;
+  }
+
   const folderColor = getFolderColorForTheme(key);
   r.setProperty('--sb-folder-color', folderColor);
 
